@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/stalwartlabs/stalwart.git",
+  "revision": "a0b3c630c1dab5b43ab83e9c64246b3bc1b9850e",
+  "version": "1.2.3",
+  "fixtureImage": "stalwartlabs/stalwart@sha256:40a828e9523a8df0506f4ad8168faa99ed62b5cc305c3aba56adcb11cb4c8505"
+}

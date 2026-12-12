@@ -1,0 +1,50 @@
+# Run bash install.sh once to create .env and secrets/ and start both services.
+name: starmin
+
+services:
+  starmin:
+    image: docker.io/pipingspace/starmin:0.0.1
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Compose bind-mounts file secrets as-is. The session key must be owner-only.
+    user: "${STARMIN_UID:?run bash install.sh}:10001"
+    env_file: [.env]
+    secrets:
+      - db_password
+      - stalwart_password
+      - admin_password_hash
+      - user_token_key
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: starmin
+      POSTGRES_USER: starmin
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "starmin", "-d", "starmin"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+secrets:
+  db_password:
+    file: ./secrets/db_password
+  stalwart_password:
+    file: ./secrets/stalwart_password
+  admin_password_hash:
+    file: ./secrets/admin_password_hash
+  user_token_key:
+    file: ./secrets/user_token_key
+
+volumes:
+  postgres: {}

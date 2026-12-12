@@ -1,0 +1,105 @@
+<p align="center">
+  <img src="./web/public/favicon.svg" alt="Starmin" width="72">
+</p>
+
+<h1 align="center">Starmin</h1>
+<p align="center">Mail administration and personal webmail for the <a href="https://stalw.art">Stalwart</a> mail server.</p>
+
+<p align="center">
+  <a href="https://github.com/mlimarenko/starmin/stargazers"><img src="https://img.shields.io/github/stars/mlimarenko/starmin?style=flat-square&amp;logo=github&amp;color=e3a008" alt="GitHub stars"></a>
+  <a href="https://github.com/mlimarenko/starmin/releases"><img src="https://img.shields.io/github/v/release/mlimarenko/starmin?style=flat-square&amp;logo=github&amp;color=16855b" alt="Latest release"></a>
+  <a href="https://hub.docker.com/r/pipingspace/starmin"><img src="https://img.shields.io/docker/pulls/pipingspace/starmin?style=flat-square&amp;logo=docker&amp;logoColor=white&amp;color=2496ed" alt="Docker pulls for pipingspace/starmin"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-7654c4?style=flat-square" alt="License: AGPL-3.0-only"></a>
+</p>
+
+<p align="center">
+  <a href="./docs/webmail.md"><img src="https://img.shields.io/badge/Stalwart-JMAP-087f8c?style=flat-square" alt="Stalwart JMAP"></a>
+  <a href="./backend/Cargo.toml"><img src="https://img.shields.io/badge/Rust-Axum-b84f2b?style=flat-square&amp;logo=rust" alt="Rust and Axum"></a>
+  <a href="./web/package.json"><img src="https://img.shields.io/badge/React-TypeScript-3178c6?style=flat-square&amp;logo=react" alt="React and TypeScript"></a>
+  <a href="./docs/api-tokens.md"><img src="https://img.shields.io/badge/API-REST%20%2B%20MCP-7050ac?style=flat-square&amp;logo=modelcontextprotocol" alt="REST and MCP API"></a>
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="./docs/ru/README.md">Русский</a>
+</p>
+
+Starmin connects to an existing Stalwart server through its native API. Operators
+manage the server from the admin panel. Mailbox owners sign in to a separate
+webmail app. Stalwart keeps the directory and messages.
+
+## What it does
+
+- Manage mailboxes, addresses, mailing lists, delivery rules and the delivery
+  queue through the Stalwart API.
+- Read a mailbox for support with audited, read-only access that preserves unread
+  flags.
+- Inspect spam policy, server settings, background tasks and reports.
+- Issue scoped, expiring API and MCP tokens instead of sharing the service
+  account.
+- Give mailbox owners personal webmail with native OAuth sign-in, folders,
+  search, attachments, contacts and calendars.
+
+## Quick start
+
+You need Linux, Docker Engine with Compose v2 or later, and a Stalwart server
+reachable over HTTPS. Give Starmin a dedicated Stalwart service account with
+the admin role and the `impersonate` permission.
+
+Download and unpack the release, then run the installer:
+
+```sh
+mkdir starmin && cd starmin &&
+curl -fsSL https://github.com/mlimarenko/starmin/archive/refs/tags/v0.0.1.tar.gz -o release.tar.gz &&
+tar -xzf release.tar.gz --strip-components=1 && bash install.sh
+```
+
+Enter the Stalwart URL, service login and password, then choose a local admin
+password. The installer starts Starmin and PostgreSQL. Sign in as `admin` at
+<http://localhost:8080/>. Back up `.env`, `secrets/` and the database together.
+
+## Addresses and sign-in
+
+| Surface | Listener | Mount | Public URL |
+| --- | --- | --- | --- |
+| Administration | `0.0.0.0:8080` | `/` | `http://localhost:8080/` |
+| Personal webmail | `0.0.0.0:8081` | `/mailbox` | `http://localhost:8081/mailbox/` |
+
+Compose publishes both ports on loopback only. Webmail sign-in stays disabled
+until you [configure Stalwart OAuth](./docs/deployment.md#install) and an HTTPS
+origin. You can [change either path](./docs/deployment.md#where-to-open-starmin)
+without rebuilding, or serve both apps at `/` on different hosts or ports.
+
+## Documentation
+
+| Document | Covers |
+| --- | --- |
+| [Deployment](./docs/deployment.md) | install, listeners, paths, reverse proxy, upgrade |
+| [Architecture](./docs/architecture.md) | process layout, listeners, repository |
+| [Configuration](./docs/configuration.md) | settings, secrets and error reporting |
+| [Operations](./docs/operations.md) | capabilities, roles, mail cleanup, server settings |
+| [Personal webmail](./docs/webmail.md) | native OAuth, feature matrix and boundaries |
+| [Authentication](./docs/authentication.md) | listeners, identities, sessions and permissions |
+| [API tokens and clients](./docs/api-tokens.md) | REST, MCP, scoped credentials |
+| [Sieve script format](./docs/sieve-format.md) | how delivery rules are stored in a mailbox |
+| [Table query contract](./docs/table-query.md) | list, filter, sort and facet parameters |
+| [Документация на русском](./docs/ru/README.md) | установка, запуск и эксплуатация |
+
+## Development
+
+Starmin is Rust (backend) and React (web), with PostgreSQL for its own state and
+a reachable Stalwart instance.
+
+```sh
+make check
+```
+
+This runs the backend format, lint and test checks, then the web typecheck, lint,
+tests and both SPA builds. Set `STARMIN_TEST_REQUIRE_DB=1` with a `DATABASE_URL`
+to include the database-backed route tests.
+
+[Contributing](./CONTRIBUTING.md) records the repository rules; report security
+issues as described in [Security](./SECURITY.md).
+
+## License
+
+[GNU Affero General Public License v3.0 only](./LICENSE) (`AGPL-3.0-only`).
