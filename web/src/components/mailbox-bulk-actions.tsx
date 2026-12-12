@@ -5,7 +5,6 @@ import { Gauge, ListPlus, Lock, LockOpen, Trash2 } from 'lucide-react'
 import type { BulkRequest, BulkResponse } from '@/api/endpoints'
 import type { AddAccountsToListResult } from '@/api/queries'
 import type { BulkRunSummary } from '@/lib/bulk-runner'
-import { ActionGroup } from '@piping-space/ui'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,7 +16,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { TableBulkResult } from '@/components/table-bulk-actions'
+import { useDialogReturnFocus } from '@/components/ui/dialog'
+import { BulkActionBar, TableBulkResult } from '@/components/table-bulk-actions'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -126,6 +126,7 @@ export function MailboxBulkActions({
   const [quotaUnit, setQuotaUnit] = useState<QuotaUnit>('GiB')
   const [listId, setListId] = useState('')
   const [deleteTypedCount, setDeleteTypedCount] = useState('')
+  const returnFocus = useDialogReturnFocus()
 
   if (
     targets.length === 0 &&
@@ -161,81 +162,90 @@ export function MailboxBulkActions({
   return (
     <>
       {targets.length > 0 ? (
-        <ActionGroup
-          role="group"
-          aria-label={t('mailboxes.bulk.actions')}
-          className="shrink-0 border-b px-2 py-1.5"
+        <BulkActionBar
+          label={t('mailboxes.bulk.actions')}
+          count={count}
+          scopeHint={t('common.selectionScopeHint')}
+          clearLabel={t('mailboxes.bulk.clear')}
+          clearDisabled={pending}
+          onClear={onClearSelection}
         >
-          <span className="text-sm font-medium">{t('common.selectedCount', { count })}</span>
-          <span className="text-sm text-muted-foreground">{t('common.selectionScopeHint')}</span>
-          <Button size="xs" variant="ghost" disabled={pending} onClick={onClearSelection}>
-            {t('mailboxes.bulk.clear')}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            onClick={(event) => {
+              returnFocus.capture(event.currentTarget)
+              setDialog('lock')
+            }}
+          >
+            <Lock className="size-4" aria-hidden />
+            {t('mailboxes.bulk.lock')}
           </Button>
-          <ActionGroup align="end" className="ml-auto">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            onClick={(event) => {
+              returnFocus.capture(event.currentTarget)
+              setDialog('unlock')
+            }}
+          >
+            <LockOpen className="size-4" aria-hidden />
+            {t('mailboxes.bulk.unlock')}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            onClick={(event) => {
+              returnFocus.capture(event.currentTarget)
+              setDialog('quota')
+            }}
+          >
+            <Gauge className="size-4" aria-hidden />
+            {t('mailboxes.bulk.quota')}
+          </Button>
+          {addToList ? (
             <Button
               size="sm"
               variant="outline"
               disabled={pending}
-              onClick={() => setDialog('lock')}
+              onClick={(event) => {
+                returnFocus.capture(event.currentTarget)
+                setDialog('addToList')
+              }}
             >
-              <Lock className="size-4" aria-hidden />
-              {t('mailboxes.bulk.lock')}
+              <ListPlus className="size-4" aria-hidden />
+              {t('mailboxes.bulk.addToList')}
             </Button>
+          ) : null}
+          {deleteSelected ? (
             <Button
               size="sm"
-              variant="outline"
-              disabled={pending}
-              onClick={() => setDialog('unlock')}
+              variant="destructive"
+              disabled={pending || deleteSelected.pending}
+              onClick={(event) => {
+                returnFocus.capture(event.currentTarget)
+                setDeleteTypedCount('')
+                setDialog('delete')
+              }}
             >
-              <LockOpen className="size-4" aria-hidden />
-              {t('mailboxes.bulk.unlock')}
+              <Trash2 className="size-4" aria-hidden />
+              {t('mailboxes.bulk.delete')}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={pending}
-              onClick={() => setDialog('quota')}
-            >
-              <Gauge className="size-4" aria-hidden />
-              {t('mailboxes.bulk.quota')}
+          ) : null}
+          {pending ? (
+            <span role="status" className="text-sm text-muted-foreground">
+              {t('mailboxes.bulk.applying')}
+            </span>
+          ) : null}
+          {onExportCsv ? (
+            <Button size="sm" variant="outline" disabled={pending} onClick={onExportCsv}>
+              {t('common.exportCsv')}
             </Button>
-            {addToList ? (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={pending}
-                onClick={() => setDialog('addToList')}
-              >
-                <ListPlus className="size-4" aria-hidden />
-                {t('mailboxes.bulk.addToList')}
-              </Button>
-            ) : null}
-            {deleteSelected ? (
-              <Button
-                size="sm"
-                variant="destructive"
-                disabled={pending || deleteSelected.pending}
-                onClick={() => {
-                  setDeleteTypedCount('')
-                  setDialog('delete')
-                }}
-              >
-                <Trash2 className="size-4" aria-hidden />
-                {t('mailboxes.bulk.delete')}
-              </Button>
-            ) : null}
-            {pending ? (
-              <span role="status" className="text-sm text-muted-foreground">
-                {t('mailboxes.bulk.applying')}
-              </span>
-            ) : null}
-            {onExportCsv ? (
-              <Button size="sm" variant="outline" disabled={pending} onClick={onExportCsv}>
-                {t('common.exportCsv')}
-              </Button>
-            ) : null}
-          </ActionGroup>
-        </ActionGroup>
+          ) : null}
+        </BulkActionBar>
       ) : null}
 
       {error ? (
@@ -281,10 +291,12 @@ export function MailboxBulkActions({
       <AlertDialog
         open={lockDialog}
         onOpenChange={(open) => {
-          if (!open) setDialog(null)
+          if (open) return
+          returnFocus.close()
+          setDialog(null)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {dialog === 'unlock'
@@ -310,10 +322,12 @@ export function MailboxBulkActions({
       <AlertDialog
         open={dialog === 'quota'}
         onOpenChange={(open) => {
-          if (!open) setDialog(null)
+          if (open) return
+          returnFocus.close()
+          setDialog(null)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>{t('mailboxes.bulk.quotaTitle', { count })}</AlertDialogTitle>
             <AlertDialogDescription>{t('mailboxes.bulk.quotaWarning')}</AlertDialogDescription>
@@ -360,10 +374,12 @@ export function MailboxBulkActions({
         <AlertDialog
           open={dialog === 'addToList'}
           onOpenChange={(open) => {
-            if (!open) setDialog(null)
+            if (open) return
+            returnFocus.close()
+            setDialog(null)
           }}
         >
-          <AlertDialogContent>
+          <AlertDialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
             <AlertDialogHeader>
               <AlertDialogTitle>{t('mailboxes.bulk.addToListTitle', { count })}</AlertDialogTitle>
               <AlertDialogDescription>
@@ -415,10 +431,12 @@ export function MailboxBulkActions({
         <AlertDialog
           open={dialog === 'delete'}
           onOpenChange={(open) => {
-            if (!open) setDialog(null)
+            if (open) return
+            returnFocus.close()
+            setDialog(null)
           }}
         >
-          <AlertDialogContent>
+          <AlertDialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
             <AlertDialogHeader>
               <AlertDialogTitle>{t('mailboxes.bulk.deleteTitle', { count })}</AlertDialogTitle>
               <AlertDialogDescription>{t('mailboxes.bulk.deleteWarning')}</AlertDialogDescription>

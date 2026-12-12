@@ -4,13 +4,14 @@ import { useRef, useState } from 'react'
 import type { MetricsWindow, ReportKind } from '@/api/endpoints'
 import { useMetricsOverview, useMetricsReport, useMetricsSeries } from '@/api/queries'
 import { ErrorState, LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { MetricsSummary, ReportTable } from '@/components/metrics-summary'
 import { MetricsTrend } from '@/components/metrics-trend'
 import { MetricDetails } from '@/components/metric-details'
 import { ServerBlockedIps } from '@/components/server-blocked-ips'
 import { TabSelect } from '@/components/tab-select'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@piping-space/ui'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useI18n } from '@/i18n/provider'
 import { strParam } from '@/lib/search-params'
 import type { MetricDetail } from '@/lib/metric-details'
@@ -140,19 +141,21 @@ function DashboardPage() {
 
   return (
     <div className="flex w-full min-w-0 max-w-7xl flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold tracking-tight">{t('dashboard.title')}</h1>
-        {tab === 'overview' ? (
-          <WindowToggle
-            value={window}
-            onChange={(next) =>
-              void navigate({
-                search: (prev) => ({ ...prev, window: next === '24h' ? undefined : next }),
-              })
-            }
-          />
-        ) : null}
-      </div>
+      <PageHeader
+        title={t('dashboard.title')}
+        actions={
+          tab === 'overview' ? (
+            <WindowToggle
+              value={window}
+              onChange={(next) =>
+                void navigate({
+                  search: (prev) => ({ ...prev, window: next === '24h' ? undefined : next }),
+                })
+              }
+            />
+          ) : null
+        }
+      />
       <Tabs
         value={tab}
         onValueChange={(value) =>

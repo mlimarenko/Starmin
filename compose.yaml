@@ -3,7 +3,7 @@ name: starmin
 
 services:
   starmin:
-    image: docker.io/pipingspace/starmin:0.0.1
+    image: docker.io/pipingspace/starmin:0.0.2
     restart: unless-stopped
     depends_on:
       postgres:

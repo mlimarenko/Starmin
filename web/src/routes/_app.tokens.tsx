@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import type { ApiToken, CreatedToken } from '@/api/endpoints'
 import { queryKeys, tokensQuery, useRevokeToken } from '@/api/queries'
 import { ErrorState, LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { TokenCreateDialog } from '@/components/token-create-dialog'
 import { LocalDataTable } from '@/components/table/controls'
 import type { ColumnDef } from '@/components/table/types'
@@ -144,20 +145,22 @@ function TokensPage() {
   ]
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold tracking-tight">{t('tokens.title')}</h1>
-        <Button
-          disabled={!tokens.data || tokens.isFetching}
-          onClick={() => {
-            void tokens.refetch().then(({ isError }) => {
-              if (!isError) setCreating(true)
-            })
-          }}
-        >
-          {t('tokens.create')}
-        </Button>
-      </div>
-      <p className="max-w-3xl text-sm text-muted-foreground">{t('tokens.intro')}</p>
+      <PageHeader
+        title={t('tokens.title')}
+        description={t('tokens.intro')}
+        actions={
+          <Button
+            disabled={!tokens.data || tokens.isFetching}
+            onClick={() => {
+              void tokens.refetch().then(({ isError }) => {
+                if (!isError) setCreating(true)
+              })
+            }}
+          >
+            {t('tokens.create')}
+          </Button>
+        }
+      />
       {tokens.isError ? (
         <ErrorState error={tokens.error} onRetry={() => void tokens.refetch()} />
       ) : tokens.isPending ? (

@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 
 import { useAccount, useAccountMutations } from '@/api/queries'
 import { EmptyState, ErrorState, LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { MailboxMail } from '@/components/mailbox-mail'
 import { MailboxCleanupDialog } from '@/components/mailbox-cleanup-dialog'
 import { MailboxOverview } from '@/components/mailbox-overview'
@@ -24,9 +25,10 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useDialogReturnFocus } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@piping-space/ui'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useI18n } from '@/i18n/provider'
 
 export const Route = createFileRoute('/_app/mailboxes/$id')({
@@ -49,6 +51,7 @@ function MailboxPage() {
   const [cleanupOpen, setCleanupOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState('')
+  const returnFocus = useDialogReturnFocus()
 
   if (account.isLoading) return <LoadingState rows={6} />
   if (account.isError) {
@@ -68,54 +71,79 @@ function MailboxPage() {
           <ArrowLeft className="size-4" aria-hidden />
           {t('mailboxes.title')}
         </Link>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-lg font-semibold tracking-tight">{data.email}</h1>
-            {data.locked ? (
+        <PageHeader
+          title={data.email}
+          badges={
+            data.locked ? (
               <Badge variant="destructive" className="gap-1">
                 <Lock className="size-3" aria-hidden />
                 {t('mailboxes.locked')}
               </Badge>
             ) : (
               <Badge variant="secondary">{t('mailboxes.unlocked')}</Badge>
-            )}
-          </div>
-          {me.can_manage_mail ? (
-            <Button variant="outline" size="sm" onClick={() => setCleanupOpen(true)}>
-              {t('cleanup.title')}
-            </Button>
-          ) : null}
-          {me.can_manage ? (
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={() => setPasswordOpen(true)}>
-                <KeyRound className="size-4" aria-hidden />
-                {t('mailbox.setPassword')}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setLock.mutate(
-                    { id, locked: !data.locked },
-                    { onSuccess: () => toast.success(t('mailbox.saved')) },
-                  )
-                }
-                disabled={setLock.isPending}
-              >
-                {data.locked ? (
-                  <LockOpen className="size-4" aria-hidden />
-                ) : (
-                  <Lock className="size-4" aria-hidden />
-                )}
-                {data.locked ? t('mailbox.unlock') : t('mailbox.lock')}
-              </Button>
-              <Button variant="destructive" size="sm" onClick={() => setDeleteOpen(true)}>
-                <Trash2 className="size-4" aria-hidden />
-                {t('mailbox.delete')}
-              </Button>
-            </div>
-          ) : null}
-        </div>
+            )
+          }
+          actions={
+            <>
+              {me.can_manage_mail ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={(event) => {
+                    returnFocus.capture(event.currentTarget)
+                    setCleanupOpen(true)
+                  }}
+                >
+                  {t('cleanup.title')}
+                </Button>
+              ) : null}
+              {me.can_manage ? (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={(event) => {
+                      returnFocus.capture(event.currentTarget)
+                      setPasswordOpen(true)
+                    }}
+                  >
+                    <KeyRound className="size-4" aria-hidden />
+                    {t('mailbox.setPassword')}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setLock.mutate(
+                        { id, locked: !data.locked },
+                        { onSuccess: () => toast.success(t('mailbox.saved')) },
+                      )
+                    }
+                    disabled={setLock.isPending}
+                  >
+                    {data.locked ? (
+                      <LockOpen className="size-4" aria-hidden />
+                    ) : (
+                      <Lock className="size-4" aria-hidden />
+                    )}
+                    {data.locked ? t('mailbox.unlock') : t('mailbox.lock')}
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={(event) => {
+                      returnFocus.capture(event.currentTarget)
+                      setDeleteOpen(true)
+                    }}
+                  >
+                    <Trash2 className="size-4" aria-hidden />
+                    {t('mailbox.delete')}
+                  </Button>
+                </>
+              ) : null}
+            </>
+          }
+        />
         {data.locked ? (
           <p className="text-sm text-muted-foreground">{t('mailbox.lockedNotice')}</p>
         ) : null}
@@ -161,7 +189,11 @@ function MailboxPage() {
           accountId={id}
           email={data.email}
           open={cleanupOpen}
-          onClose={() => setCleanupOpen(false)}
+          onClose={() => {
+            returnFocus.close()
+            setCleanupOpen(false)
+          }}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         />
       ) : null}
 
@@ -171,15 +203,18 @@ function MailboxPage() {
           pending={setPassword.isPending}
           error={setPassword.error}
           onClose={() => {
+            returnFocus.close()
             setPassword.reset()
             setPasswordOpen(false)
           }}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
           onSubmit={(password) =>
             setPassword.mutate(
               { id, password },
               {
                 onSuccess: () => {
                   toast.success(t('mailbox.passwordSet'))
+                  returnFocus.close()
                   setPassword.reset()
                   setPasswordOpen(false)
                 },
@@ -192,11 +227,14 @@ function MailboxPage() {
       <AlertDialog
         open={deleteOpen}
         onOpenChange={(open) => {
+          if (!open) {
+            returnFocus.close()
+            setDeleteConfirm('')
+          }
           setDeleteOpen(open)
-          if (!open) setDeleteConfirm('')
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>{t('mailbox.deleteTitle', { email: data.email })}</AlertDialogTitle>
             <AlertDialogDescription>{t('mailbox.deleteWarning')}</AlertDialogDescription>

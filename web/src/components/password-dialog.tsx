@@ -21,6 +21,7 @@ interface PasswordDialogProps {
   pending?: boolean
   error?: unknown
   onClose: () => void
+  onCloseAutoFocus?: (event: Event) => void
   onSubmit: (password: string) => void
 }
 
@@ -28,7 +29,14 @@ interface PasswordDialogProps {
  * Set-password dialog with a generator and copy button; never shows a stored
  * password. Mount it only while open so each opening starts with a fresh value.
  */
-export function PasswordDialog({ email, pending, error, onClose, onSubmit }: PasswordDialogProps) {
+export function PasswordDialog({
+  email,
+  pending,
+  error,
+  onClose,
+  onCloseAutoFocus,
+  onSubmit,
+}: PasswordDialogProps) {
   const { t, formatError } = useI18n()
   const [password, setPassword] = useState(() => generatePassword())
   const [copied, setCopied] = useState(false)
@@ -39,7 +47,7 @@ export function PasswordDialog({ email, pending, error, onClose, onSubmit }: Pas
 
   return (
     <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{t('mailbox.setPassword')}</DialogTitle>
           <DialogDescription>{t('mailbox.setPasswordTitle', { email })}</DialogDescription>

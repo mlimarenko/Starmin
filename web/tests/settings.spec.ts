@@ -73,7 +73,9 @@ test('personal presentation saves, updates the shared cache and survives reload'
     await page.getByRole('option', { name: 'Compact', exact: true }).click()
     await page.locator('#preferences-page-size').click()
     await page.getByRole('option', { name: '10', exact: true }).click()
-    await page.locator('#preferences-default-folder').selectOption(session.user.mailboxIds.inbox)
+    await page.locator('#preferences-default-folder').click()
+    await page.getByRole('option', { name: 'Inbox', exact: true }).click()
+    await expect(page.locator('#preferences-default-folder')).toHaveText('Inbox')
     await page.locator('#preferences-locale').click()
     await page.getByRole('option', { name: 'Russian', exact: true }).click()
     const savedResponse = page.waitForResponse(
@@ -82,7 +84,9 @@ test('personal presentation saves, updates the shared cache and survives reload'
         response.request().method() === 'PUT',
     )
     await page.getByRole('button', { name: 'Save preferences', exact: true }).click()
-    expect((await savedResponse).status()).toBe(200)
+    const response = await savedResponse
+    expect(response.status()).toBe(200)
+    expect(response.request().postDataJSON().default_folder).toBe(session.user.mailboxIds.inbox)
     const expected: Preferences = {
       locale: 'ru',
       theme: 'dark',

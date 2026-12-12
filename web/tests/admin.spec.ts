@@ -257,6 +257,14 @@ test('native group membership enforces write scope and audits one mailbox', asyn
       exact: true,
     })
     await expect(trigger).toHaveText('0')
+    if (test.info().project.name === 'mobile') {
+      // The 320px card must show the full address instead of clipping it.
+      const address = page.locator('li').filter({ has: trigger }).locator('p').first()
+      await expect(address).toHaveText(groupEmail)
+      expect(
+        await address.evaluate((element) => element.scrollWidth - element.clientWidth),
+      ).toBeLessThanOrEqual(1)
+    }
     await trigger.press('Enter')
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByText(translate(language, 'nativeDirectory.noMembers'))).toBeVisible()
@@ -357,6 +365,39 @@ test('native roles and OAuth registrations are read-only even for administrators
 for (const language of ['en', 'ru'] as const) {
   test.describe(`native administration ${language}`, () => {
     test.beforeEach(async ({ page }) => adminLogin(page, language))
+
+    test('domain filter remains keyboard accessible in both themes and viewports', async ({
+      page,
+    }) => {
+      const domain = nativeContext().users[0].email.split('@')[1]
+      const name = `${translate(language, 'common.filter')}: ${translate(language, 'mailboxes.domain')}`
+      for (const width of [1440, 320]) {
+        for (const theme of ['light', 'dark']) {
+          await page.setViewportSize({ width, height: 900 })
+          await page.evaluate((value) => localStorage.setItem('starmin.theme', value), theme)
+          await page.goto('/mailboxes')
+          const trigger = page.getByRole('button', { name, exact: true })
+          await expect(trigger).toBeVisible()
+          await trigger.focus()
+          await page.keyboard.press('Enter')
+          const dialog = page.getByRole('dialog', { name, exact: true })
+          const option = dialog.getByRole('checkbox', {
+            name: new RegExp(domain.replaceAll('.', '\\.')),
+          })
+          await expect(option).toBeVisible()
+          await option.focus()
+          await page.keyboard.press('Space')
+          await expect(option).toBeChecked()
+          await expect(page).toHaveURL(/filters=/)
+          await page.keyboard.press('Escape')
+          await expect(dialog).toBeHidden()
+          await expect(trigger).toBeFocused()
+          await expect(
+            page.getByRole('link', { name: nativeContext().users[0].email, exact: true }),
+          ).toBeVisible()
+        }
+      }
+    })
 
     test('localized navigation, drawer keyboard dismissal, page size and persistent selection', async ({
       page,

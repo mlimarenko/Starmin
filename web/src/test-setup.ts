@@ -4,6 +4,7 @@ import { beforeEach, vi } from 'vitest'
 // Keep the browser API available to the real theme provider in every rendered test.
 beforeEach(() => {
   if (typeof window === 'undefined') return
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = vi.fn()
   if (typeof ResizeObserver === 'undefined') {
     vi.stubGlobal(
       'ResizeObserver',

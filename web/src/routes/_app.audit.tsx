@@ -16,6 +16,7 @@ import {
 } from '@/components/table/controls'
 import { TableBulkActions } from '@/components/table-bulk-actions'
 import { ErrorState, LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { MobileList, MobileListEmpty } from '@/components/table/mobile-list'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -210,7 +211,7 @@ function AuditPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
-      <h1 className="text-lg font-semibold tracking-tight">{t('audit.title')}</h1>
+      <PageHeader title={t('audit.title')} />
 
       <TableToolbar controls={controls} />
 

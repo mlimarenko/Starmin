@@ -27,10 +27,11 @@ import { generatePassword, quotaToBytes, type QuotaUnit } from '@/lib/format'
 
 interface MailboxCreateDialogProps {
   onClose: () => void
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 /** Mount only while open so each opening starts with an empty form. */
-export function MailboxCreateDialog({ onClose }: MailboxCreateDialogProps) {
+export function MailboxCreateDialog({ onClose, onCloseAutoFocus }: MailboxCreateDialogProps) {
   const { t, formatError } = useI18n()
   const domains = useDomains()
   const { create } = useAccountMutations()
@@ -64,7 +65,7 @@ export function MailboxCreateDialog({ onClose }: MailboxCreateDialogProps) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && !create.isPending && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{t('mailboxes.createTitle')}</DialogTitle>
           <DialogDescription>{t('mailboxes.createDescription')}</DialogDescription>

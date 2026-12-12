@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.2
+
+- Updated the administration and webmail interfaces with consistent controls,
+  page headers and bulk actions.
+- Added folder hierarchy search and improved calendar layouts, including event
+  placement across daylight saving transitions.
+- Kept the domain filter available at narrow widths.
+
 ## 0.0.1
 
 Initial release for self-hosted Stalwart servers.

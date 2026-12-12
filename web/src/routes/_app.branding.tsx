@@ -3,6 +3,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { meQuery, useBrandingSettings } from '@/api/queries'
 import { BrandingSettingsForm } from '@/components/branding-settings'
 import { ErrorState, LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { useI18n } from '@/i18n/provider'
 
 export const Route = createFileRoute('/_app/branding')({
@@ -18,10 +19,7 @@ function BrandingPage() {
   const query = useBrandingSettings()
   return (
     <div className="flex min-w-0 max-w-4xl flex-col gap-4">
-      <div>
-        <h1 className="text-lg font-semibold tracking-tight">{t('branding.title')}</h1>
-        <p className="text-sm text-muted-foreground">{t('branding.subtitle')}</p>
-      </div>
+      <PageHeader title={t('branding.title')} description={t('branding.subtitle')} />
       {query.isError ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : query.isLoading || !query.data ? (

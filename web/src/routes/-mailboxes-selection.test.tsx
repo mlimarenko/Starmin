@@ -60,7 +60,11 @@ vi.mock('@/api/endpoints', async (importOriginal) => ({
       can_view_metrics: true,
     }),
   accounts: (params: TableQuery) => accounts(params),
-  accountFacets: () => Promise.resolve({ total: 1, items: [{ value: bob.email, count: 1 }] }),
+  accountFacets: (params: { column: string }) =>
+    Promise.resolve({
+      total: 1,
+      items: [{ value: params.column === 'domain' ? alice.domain : bob.email, count: 1 }],
+    }),
   lists: () => lists(),
   list: (id: string) => list(id),
   updateList: (id: string, body: unknown) => updateList(id, body),
@@ -200,6 +204,33 @@ async function confirmAddToList(container: HTMLDivElement, listId: string) {
 }
 
 describe('Mailbox selection actions', () => {
+  it('filters mailboxes by domain from the toolbar', async () => {
+    const { client, root, container } = await renderPage()
+    try {
+      const trigger = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Filter: Domain"]',
+      )!
+      expect(trigger.closest('[data-slot="table-toolbar"]')).not.toBeNull()
+      await act(async () => trigger.click())
+      const option = await vi.waitFor(() => {
+        const checkbox = document.querySelector<HTMLButtonElement>(
+          '[role="dialog"] [role="checkbox"]',
+        )
+        expect(checkbox?.closest('label')?.textContent).toContain(alice.domain)
+        return checkbox!
+      })
+      await act(async () => option.click())
+      await vi.waitFor(() =>
+        expect(accounts).toHaveBeenLastCalledWith(
+          expect.objectContaining({ filters: JSON.stringify({ domain: [alice.domain] }) }),
+        ),
+      )
+    } finally {
+      await act(async () => root.unmount())
+      client.clear()
+    }
+  })
+
   it('keeps the focused facet available while replacing rows', async () => {
     const { client, root, container } = await renderPage()
     let resolveRead: (value: { total: number; items: AccountSummary[] }) => void = () => {}

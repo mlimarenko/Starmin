@@ -52,9 +52,11 @@ function updateFilter<T>(controls: TableControls<T>, column: string, value: stri
 function ColumnFilter<T>({
   column,
   controls,
+  toolbar = false,
 }: {
   column: ColumnDef<T>
   controls: TableControls<T>
+  toolbar?: boolean
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -111,12 +113,15 @@ function ColumnFilter<T>({
     >
       <PopoverTrigger asChild>
         <Button
-          variant="ghost"
-          size="icon-xs"
+          variant={toolbar ? 'outline' : 'ghost'}
+          size={toolbar ? 'sm' : 'icon-xs'}
           aria-label={filterName}
-          className={selected.length ? 'text-primary max-sm:hidden' : 'max-sm:hidden'}
+          className={
+            toolbar ? undefined : selected.length ? 'text-primary max-sm:hidden' : 'max-sm:hidden'
+          }
         >
           <Filter className="size-3.5" aria-hidden />
+          {toolbar ? column.header : null}
           {selected.length ? <span className="text-xs">{selected.length}</span> : null}
         </Button>
       </PopoverTrigger>
@@ -207,6 +212,11 @@ export function TableToolbar<T>({
         placeholder={searchPlaceholder ?? t('common.search')}
         className="w-full min-w-0 sm:w-72"
       />
+      {controls.columns
+        .filter((column) => column.toolbarFilter)
+        .map((column) => (
+          <ColumnFilter key={column.id} column={column} controls={controls} toolbar />
+        ))}
       {filteredColumns.map((column) => (
         <Button
           key={column.id}
@@ -269,7 +279,7 @@ export function TableColumnHead<T>({
     >
       <div className="flex items-center gap-1">
         <SortButton column={column} controls={controls} />
-        <ColumnFilter column={column} controls={controls} />
+        {!column.toolbarFilter ? <ColumnFilter column={column} controls={controls} /> : null}
       </div>
     </TableHead>
   )

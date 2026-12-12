@@ -32,6 +32,7 @@ interface Props {
   initialSelection?: Extract<CleanupSelection, { kind: 'selected' }>
   initialMode?: 'older' | 'trash'
   onExecuted?: () => void
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 export function MailboxCleanupDialog(props: Props) {
@@ -50,6 +51,7 @@ function CleanupForm({
   initialSelection,
   initialMode,
   onExecuted,
+  onCloseAutoFocus,
 }: Props) {
   const { t, translateCode } = useI18n()
   const folders = useFolders(accountId, true)
@@ -151,6 +153,7 @@ function CleanupForm({
       <DialogContent
         showCloseButton={false}
         className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden"
+        onCloseAutoFocus={onCloseAutoFocus}
         onEscapeKeyDown={(event) => {
           if (busy.current) event.preventDefault()
         }}

@@ -19,7 +19,7 @@ export function SignInLayout({
           <div className="mb-2 text-lg font-semibold">
             <BrandLogo />
           </div>
-          <h1 className="text-lg font-semibold">{title}</h1>
+          <h1 className="text-2xl leading-8 font-semibold">{title}</h1>
           <CardDescription className="hyphens-auto">{description}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4 px-0">{children}</CardContent>

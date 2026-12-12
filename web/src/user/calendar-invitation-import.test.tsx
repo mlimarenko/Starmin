@@ -142,9 +142,17 @@ describe('CalendarInvitationImport', () => {
   it('offers only writable calendars and binds the owned message and attachment', async () => {
     await mount()
     await open()
-    const select = document.querySelector<HTMLSelectElement>('#calendar-import-destination')!
-    expect([...select.options].map((option) => option.value)).toEqual(['', 'personal', 'shared'])
-    expect(select.value).toBe('personal')
+    const select = document.querySelector<HTMLButtonElement>('#calendar-import-destination')!
+    expect(select.textContent).toBe('Personal')
+    await act(async () =>
+      select.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
+    )
+    expect(
+      [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent),
+    ).toEqual(['calendar.importNeedsCalendar', 'Personal', 'Shared'])
+    await act(async () =>
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    )
     await act(async () =>
       document.querySelector<HTMLButtonElement>('#calendar-import-confirm')!.click(),
     )

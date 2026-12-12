@@ -190,26 +190,32 @@ export function PreferencesPage() {
 
           <div className="grid gap-2">
             <Label htmlFor="preferences-default-folder">{t('preferences.defaultFolder')}</Label>
-            <select
-              id="preferences-default-folder"
-              className="h-9 w-full rounded-md border bg-background px-2"
+            <Select
               disabled={locked || folders.isPending}
               value={defaultFolder}
-              onChange={(event) => {
-                const value = event.target.value
+              onValueChange={(value) => {
                 update('default_folder', value === DEFAULT_FOLDER ? undefined : value)
               }}
             >
-              <option value={DEFAULT_FOLDER}>{t('preferences.defaultFolderPlaceholder')}</option>
-              {folderKnown ? null : (
-                <option value={defaultFolder}>{t('preferences.folderUnavailable')}</option>
-              )}
-              {forest.nodes.map((node) => (
-                <option key={node.folder.id} value={node.folder.id}>
-                  {folderPathLabel(node)}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="preferences-default-folder" className="w-full min-w-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={DEFAULT_FOLDER}>
+                  {t('preferences.defaultFolderPlaceholder')}
+                </SelectItem>
+                {folderKnown ? null : (
+                  <SelectItem value={defaultFolder}>
+                    {t('preferences.folderUnavailable')}
+                  </SelectItem>
+                )}
+                {forest.nodes.map((node) => (
+                  <SelectItem key={node.folder.id} value={node.folder.id}>
+                    {folderPathLabel(node)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {folders.isPending ? (
               <p role="status" className="text-muted-foreground text-xs">
                 {t('common.loading')}

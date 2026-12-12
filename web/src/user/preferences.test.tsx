@@ -42,22 +42,29 @@ const stored = {
   default_folder: 'inbox-id',
 }
 
-/** Choose one option on the native folder select and notify React. */
-function chooseFolder(container: HTMLElement, value: string) {
-  const select = folderSelect(container)
-  if (!select) throw new Error('folder select not found')
-  const setter = Object.getOwnPropertyDescriptor(
-    Object.getPrototypeOf(select) as object,
-    'value',
-  )?.set
-  setter?.call(select, value)
-  select.dispatchEvent(new window.Event('change', { bubbles: true }))
+async function openFolders(container: HTMLElement) {
+  await act(async () =>
+    folderSelect(container)!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+    ),
+  )
+}
+
+async function chooseFolder(container: HTMLElement, value: string) {
+  await openFolders(container)
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
+    value === '__default'
+      ? /default|по умолчанию/i.test(item.textContent ?? '')
+      : /Archive|Архив/i.test(item.textContent ?? ''),
+  )
+  expect(option).toBeDefined()
+  await act(async () => option!.click())
 }
 
 /** Locate the save action by its label in either catalogue language. */
 function saveButton(container: HTMLElement): HTMLButtonElement {
   const found = Array.from(container.querySelectorAll('button')).find((button) =>
-    /save|сохран/i.test(button.textContent ?? ''),
+    /^(save preferences|сохранить настройки)$/i.test(button.textContent?.trim() ?? ''),
   )
   if (!found) throw new Error('save button not found')
   return found
@@ -86,11 +93,11 @@ function deferredPut() {
 }
 
 const folderSelect = (container: HTMLElement) =>
-  container.querySelector<HTMLSelectElement>('#preferences-default-folder')
+  container.querySelector<HTMLButtonElement>('#preferences-default-folder')
 
 /** Wait for the page's data, independently of the presentation effects. */
 async function waitForStoredFolder(container: HTMLElement) {
-  await vi.waitFor(() => expect(folderSelect(container)?.value).toBe('inbox-id'), WAIT)
+  await vi.waitFor(() => expect(folderSelect(container)?.disabled).toBe(false), WAIT)
 }
 
 async function mount() {
@@ -185,7 +192,8 @@ describe('PreferencesPage', () => {
     const { container, root } = await mountPage()
     try {
       await waitForStoredFolder(container)
-      const options = [...folderSelect(container)!.options]
+      await openFolders(container)
+      const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
       expect(options.map((option) => option.textContent)).toEqual([
         'Inbox (default)',
         'Inbox',
@@ -202,9 +210,7 @@ describe('PreferencesPage', () => {
     const { container, root } = await mountPage()
     try {
       await waitForStoredFolder(container)
-      expect(folderSelect(container)!.selectedOptions[0].textContent).toBe(
-        'Saved folder (unavailable)',
-      )
+      expect(folderSelect(container)!.textContent).toBe('Saved folder (unavailable)')
       expect(container.textContent).not.toContain('inbox-id')
       expect(saveButton(container).disabled).toBe(false)
       await act(async () => saveButton(container).click())
@@ -235,9 +241,7 @@ describe('PreferencesPage', () => {
     const { container, root, client } = await mount()
     try {
       await waitForStoredFolder(container)
-      await act(async () => {
-        chooseFolder(container, 'archive-id')
-      })
+      await chooseFolder(container, 'archive-id')
       await act(async () => {
         saveButton(container).click()
       })
@@ -267,9 +271,7 @@ describe('PreferencesPage', () => {
     const { container, root } = await mount()
     try {
       await waitForStoredFolder(container)
-      await act(async () => {
-        chooseFolder(container, '__default')
-      })
+      await chooseFolder(container, '__default')
       await act(async () => {
         saveButton(container).click()
       })
@@ -349,9 +351,7 @@ describe('PreferencesPage', () => {
     try {
       await waitForStoredFolder(container)
       // Change only the default folder; theme/density/page/locale stay as loaded.
-      await act(async () => {
-        chooseFolder(container, 'archive-id')
-      })
+      await chooseFolder(container, 'archive-id')
       await act(async () => {
         saveButton(container).click()
       })
@@ -383,9 +383,7 @@ describe('PreferencesPage', () => {
     const { container, root, client, handle } = await mountTwoWriters()
     try {
       await waitForStoredFolder(container)
-      await act(async () => {
-        chooseFolder(container, 'archive-id')
-      })
+      await chooseFolder(container, 'archive-id')
       await act(async () => {
         saveButton(container).click()
         await Promise.resolve()

@@ -4,10 +4,11 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 
 import { meQuery } from '@/api/queries'
+import { PageHeader } from '@/components/page-header'
 import { SpamTabSection } from '@/components/spam-sections'
 import { TabSelect } from '@/components/tab-select'
 import { DEFAULT_SPAM_TAB, SPAM_TABS, parseSpamTab } from '@/components/spam-tabs'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@piping-space/ui'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useI18n } from '@/i18n/provider'
 
 export const Route = createFileRoute('/_app/spam')({
@@ -33,10 +34,7 @@ function SpamPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div>
-        <h1 className="text-lg font-semibold tracking-tight">{t('spam.title')}</h1>
-        <p className="text-sm text-muted-foreground">{t('spam.subtitle')}</p>
-      </div>
+      <PageHeader title={t('spam.title')} description={t('spam.subtitle')} />
 
       {me.data && !canEdit && tab !== DEFAULT_SPAM_TAB ? (
         <p className="text-sm text-muted-foreground">{t('spam.readOnlyHint')}</p>

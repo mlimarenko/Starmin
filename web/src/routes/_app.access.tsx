@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import type { Role, User, Users } from '@/api/endpoints'
 import { usersQuery, useUserMutation } from '@/api/queries'
 import { ErrorState, LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { LocalDataTable } from '@/components/table/controls'
 import type { ColumnDef } from '@/components/table/types'
 import { Badge } from '@/components/ui/badge'
@@ -189,13 +190,19 @@ function AccessPage() {
   ]
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold tracking-tight">{t('access.title')}</h1>
-        <Button variant="outline" disabled={users.isFetching} onClick={() => void users.refetch()}>
-          {t('common.refresh')}
-        </Button>
-      </div>
-      <p className="max-w-3xl text-sm text-muted-foreground">{t('access.admissionHint')}</p>
+      <PageHeader
+        title={t('access.title')}
+        description={t('access.admissionHint')}
+        actions={
+          <Button
+            variant="outline"
+            disabled={users.isFetching}
+            onClick={() => void users.refetch()}
+          >
+            {t('common.refresh')}
+          </Button>
+        }
+      />
       {users.isError ? (
         <ErrorState error={users.error} onRetry={() => void users.refetch()} />
       ) : users.isPending ? (

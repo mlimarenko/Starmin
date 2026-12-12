@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { ActionGroup } from '@piping-space/ui'
+import { ActionGroup } from '@/components/ui/action-group'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { useDialogReturnFocus } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useI18n } from '@/i18n/provider'
@@ -45,6 +46,49 @@ export interface TableBulkActionsProps<T extends BulkActionTarget> {
   scopeHint?: string
 }
 
+interface BulkActionBarProps {
+  label: string
+  count: number
+  scopeHint?: string
+  clearLabel: string
+  onClear: () => void
+  clearDisabled?: boolean
+  children: React.ReactNode
+}
+
+/**
+ * The one selection toolbar behind every bulk action. The scope stays explicit and the
+ * actions wrap under the summary instead of shrinking, so no action leaves a 320px viewport.
+ * Each consumer keeps its own accessible label and action set.
+ */
+export function BulkActionBar({
+  label,
+  count,
+  scopeHint,
+  clearLabel,
+  onClear,
+  clearDisabled = false,
+  children,
+}: BulkActionBarProps) {
+  const { t } = useI18n()
+  return (
+    <ActionGroup role="group" aria-label={label} className="min-w-0 border-b px-2 py-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <span className="text-sm font-medium">{t('common.selectedCount', { count })}</span>
+        {scopeHint ? (
+          <span className="text-xs break-words text-muted-foreground sm:text-sm">{scopeHint}</span>
+        ) : null}
+        <Button size="xs" variant="ghost" disabled={clearDisabled} onClick={onClear}>
+          {clearLabel}
+        </Button>
+      </div>
+      <ActionGroup align="end" className="ml-auto">
+        {children}
+      </ActionGroup>
+    </ActionGroup>
+  )
+}
+
 export function TableBulkActions<T extends BulkActionTarget>({
   targets,
   actions,
@@ -59,6 +103,7 @@ export function TableBulkActions<T extends BulkActionTarget>({
 }: TableBulkActionsProps<T>) {
   const { t, formatError } = useI18n()
   const confirmationInputId = useId()
+  const returnFocus = useDialogReturnFocus()
   const [confirmation, setConfirmation] = useState<{
     action: BulkActionDefinition<T>
     targets: readonly T[]
@@ -83,54 +128,45 @@ export function TableBulkActions<T extends BulkActionTarget>({
   return (
     <>
       {count > 0 ? (
-        <ActionGroup
-          role="group"
-          aria-label={t('common.actions')}
-          className="shrink-0 border-b px-2 py-1.5"
+        <BulkActionBar
+          label={t('common.actions')}
+          count={count}
+          scopeHint={scopeHint}
+          clearLabel={t('mailboxes.bulk.clear')}
+          clearDisabled={pending}
+          onClear={onClearSelection}
         >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-medium">{t('common.selectedCount', { count })}</span>
-            {scopeHint ? (
-              <span className="text-sm text-muted-foreground">{scopeHint}</span>
-            ) : null}
-          </div>
-
-          <Button size="xs" variant="ghost" disabled={pending} onClick={onClearSelection}>
-            {t('mailboxes.bulk.clear')}
-          </Button>
-
-          <ActionGroup align="end" className="ml-auto">
-            {actions.map((action) => {
-              const Icon = action.icon
-              return (
-                <Button
-                  key={action.id}
-                  size="sm"
-                  variant={action.variant ?? 'outline'}
-                  disabled={pending}
-                  onClick={() =>
-                    setConfirmation({ action, targets: [...targets], selectionKey, typedCount: '' })
-                  }
-                >
-                  {Icon ? <Icon className="size-4" aria-hidden /> : null}
-                  {action.label}
-                </Button>
-              )
-            })}
-
-            {onExportCsv ? (
-              <Button size="sm" variant="outline" disabled={pending} onClick={onExportCsv}>
-                {exportLabel ?? t('common.download')}
+          {actions.map((action) => {
+            const Icon = action.icon
+            return (
+              <Button
+                key={action.id}
+                size="sm"
+                variant={action.variant ?? 'outline'}
+                disabled={pending}
+                onClick={(event) => {
+                  returnFocus.capture(event.currentTarget)
+                  setConfirmation({ action, targets: [...targets], selectionKey, typedCount: '' })
+                }}
+              >
+                {Icon ? <Icon className="size-4" aria-hidden /> : null}
+                {action.label}
               </Button>
-            ) : null}
+            )
+          })}
 
-            {pending ? (
-              <span role="status" className="text-sm text-muted-foreground">
-                {t('mailboxes.bulk.applying')}
-              </span>
-            ) : null}
-          </ActionGroup>
-        </ActionGroup>
+          {onExportCsv ? (
+            <Button size="sm" variant="outline" disabled={pending} onClick={onExportCsv}>
+              {exportLabel ?? t('common.download')}
+            </Button>
+          ) : null}
+
+          {pending ? (
+            <span role="status" className="text-sm text-muted-foreground">
+              {t('mailboxes.bulk.applying')}
+            </span>
+          ) : null}
+        </BulkActionBar>
       ) : null}
 
       {error ? (
@@ -145,10 +181,12 @@ export function TableBulkActions<T extends BulkActionTarget>({
         <AlertDialog
           open={true}
           onOpenChange={(open) => {
-            if (!open) setConfirmation(null)
+            if (open) return
+            returnFocus.close()
+            setConfirmation(null)
           }}
         >
-          <AlertDialogContent>
+          <AlertDialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
             <AlertDialogHeader>
               <AlertDialogTitle>
                 {activeDialogAction.confirmTitle(confirmedTargets.length)}

@@ -1,6 +1,5 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
-@import '@piping-space/ui/styles.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -46,15 +45,6 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  --pui-fg: var(--foreground);
-  --pui-muted: var(--muted-foreground);
-  --pui-surface: var(--card);
-  --pui-soft: var(--muted);
-  --pui-highlight: var(--secondary);
-  --pui-border: var(--border);
-  --pui-focus: var(--control-focus);
-  --pui-radius: var(--radius);
-  --pui-panel-radius: var(--radius);
 }
 
 .dark {
@@ -200,11 +190,4 @@
     font-synthesis-weight: none;
     text-rendering: optimizeLegibility;
   }
-}
-
-/* The shared tab focus ring uses the neutral control outline. On a selected tab
-   that reads as a second, bright border; the product accent makes focus an
-   intentional part of the tab surface in both themes. */
-.pui-tabs__trigger:focus-visible {
-  outline-color: var(--ring);
 }

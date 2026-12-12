@@ -7,6 +7,13 @@ import type { SpamExpression } from '@/api/endpoints'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/i18n/provider'
@@ -119,19 +126,26 @@ export function SpamEditorForm<T extends object>({
                   onCheckedChange={(value) => set(field.key, value)}
                 />
               ) : field.control === 'select' ? (
-                <select
-                  id={fieldId}
+                <Select
                   value={String(current[field.key])}
                   disabled={disabled}
-                  className="h-9 min-w-0 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring"
-                  onChange={(event) => set(field.key, event.target.value)}
+                  onValueChange={(value) => set(field.key, value)}
                 >
-                  {field.options.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {t(option.label)}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger
+                    id={fieldId}
+                    className="w-full min-w-0"
+                    aria-describedby={field.hint ? `${fieldId}-hint` : undefined}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {field.options.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {t(option.label)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               ) : field.control === 'strings' ? (
                 <Textarea
                   id={fieldId}
@@ -160,7 +174,11 @@ export function SpamEditorForm<T extends object>({
                   onChange={(event) => set(field.key, event.target.value)}
                 />
               )}
-              {field.hint ? <p className="text-xs text-muted-foreground">{t(field.hint)}</p> : null}
+              {field.hint ? (
+                <p id={`${fieldId}-hint`} className="text-xs text-muted-foreground">
+                  {t(field.hint)}
+                </p>
+              ) : null}
             </div>
           )
         })}

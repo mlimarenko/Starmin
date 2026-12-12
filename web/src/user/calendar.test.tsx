@@ -58,6 +58,14 @@ function setInput(input: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
+async function chooseZone(container: HTMLElement, value: string) {
+  await act(async () => container.querySelector<HTMLButtonElement>('#calendar-zone')!.click())
+  const option = [...document.querySelectorAll<HTMLElement>('[cmdk-item]')].find(
+    (item) => item.textContent === value,
+  )
+  expect(option).toBeDefined()
+  await act(async () => option!.click())
+}
 async function mount() {
   const container = document.createElement('div')
   document.body.append(container)
@@ -98,6 +106,153 @@ afterEach(async () => {
 })
 
 describe('calendar civil dates and native instants', () => {
+  it('places overlapping timed meetings in separate lanes in the selected zone', async () => {
+    const later = {
+      ...event,
+      id: 'later',
+      title: 'Later',
+      utcStart: '2026-03-08T13:30:00Z',
+      utcEnd: '2026-03-08T14:30:00Z',
+    }
+    api.listEvents.mockResolvedValue([event, later])
+    const container = await mount()
+    await chooseZone(container, 'America/New_York')
+    await act(async () => {
+      ;[...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'calendar.day')!
+        .click()
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    const day = container.querySelector('[aria-label="2026-03-08"]')!
+    const first = [...day.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Meeting'),
+    )!
+    const second = [...day.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Later'),
+    )!
+    expect([first.style.top, first.style.height, first.style.left, first.style.width]).toEqual([
+      '512px',
+      '64px',
+      '0%',
+      '50%',
+    ])
+    expect([second.style.top, second.style.height, second.style.left, second.style.width]).toEqual([
+      '544px',
+      '64px',
+      '50%',
+      '50%',
+    ])
+    expect(first.parentElement).toBe(day)
+    await act(async () => {
+      ;[...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'calendar.week')!
+        .click()
+    })
+    const gutter = container.querySelector<HTMLElement>('[data-calendar-gutter]')!
+    expect(container.querySelectorAll('[data-calendar-gutter]')).toHaveLength(1)
+    expect(gutter.parentElement?.style.gridTemplateColumns).toBe('3.5rem repeat(7, minmax(0, 1fr))')
+    expect(
+      container.querySelector('[aria-label="2026-03-08"]')?.querySelector('[data-calendar-slot]'),
+    ).toBeNull()
+  })
+  it('renders elapsed-hour slots and event positions across Berlin DST transitions', async () => {
+    api.listEvents.mockResolvedValue([
+      {
+        ...event,
+        title: 'Repeated hour',
+        utcStart: '2026-10-25T00:30:00Z',
+        utcEnd: '2026-10-25T01:30:00Z',
+      },
+    ])
+    const container = await mount()
+    await chooseZone(container, 'Europe/Berlin')
+    await act(async () => {
+      setInput(container.querySelector('#calendar-date')!, '2026-10-25')
+      ;[...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'calendar.day')!
+        .click()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    let day = container.querySelector<HTMLElement>('[aria-label="2026-10-25"]')!
+    let labels = [...container.querySelectorAll('[data-calendar-gutter] [data-calendar-slot]')].map(
+      (slot) => slot.textContent!,
+    )
+    expect(day.dataset.slotCount).toBe('25')
+    expect(labels).toHaveLength(25)
+    expect(labels.filter((label) => label.startsWith('02:00'))).toEqual([
+      '02:00 GMT+2',
+      '02:00 GMT+1',
+    ])
+    const meeting = [...day.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Repeated hour'),
+    )!
+    expect([meeting.style.top, meeting.style.height]).toEqual(['160px', '64px'])
+    expect(day.style.height).toBe('1600px')
+
+    api.listEvents.mockResolvedValue([
+      {
+        ...event,
+        title: 'After jump',
+        utcStart: '2026-03-29T01:30:00Z',
+        utcEnd: '2026-03-29T02:30:00Z',
+      },
+    ])
+    await act(async () => {
+      setInput(container.querySelector('#calendar-date')!, '2026-03-29')
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    day = container.querySelector<HTMLElement>('[aria-label="2026-03-29"]')!
+    labels = [...container.querySelectorAll('[data-calendar-gutter] [data-calendar-slot]')].map(
+      (slot) => slot.textContent!,
+    )
+    expect(day.dataset.slotCount).toBe('23')
+    expect(labels).toHaveLength(23)
+    expect(labels.some((label) => label.startsWith('02:00'))).toBe(false)
+    expect(day.style.height).toBe('1472px')
+    const afterJump = [...day.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('After jump'),
+    )!
+    expect([afterJump.style.top, afterJump.style.height]).toEqual(['160px', '64px'])
+    await act(async () => {
+      ;[...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'calendar.week')!
+        .click()
+    })
+    expect(
+      container.querySelector('[aria-label="2026-03-29"]')?.getAttribute('data-slot-count'),
+    ).toBe('23')
+    expect(
+      container.querySelector('[data-calendar-gutter]')?.getAttribute('data-calendar-gutter'),
+    ).toBe('2026-03-29')
+    expect(container.querySelectorAll('[data-calendar-gutter] [data-calendar-slot]')).toHaveLength(
+      23,
+    )
+  })
+  it.each([
+    ['America/Sao_Paulo', '2018-11-04', 23, ['01:00 GMT-2']],
+    ['America/Havana', '2020-11-01', 25, ['00:00 GMT-4', '00:00 GMT-5']],
+  ])('resolves skipped or repeated midnight in %s', async (zone, date, count, firstLabels) => {
+    const container = await mount()
+    await chooseZone(container, zone)
+    await act(async () => {
+      setInput(container.querySelector('#calendar-date')!, date)
+      ;[...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'calendar.day')!
+        .click()
+    })
+    const day = container.querySelector(`[aria-label="${date}"]`)!
+    const labels = [
+      ...container.querySelectorAll('[data-calendar-gutter] [data-calendar-slot]'),
+    ].map((slot) => slot.textContent!)
+    expect(day.getAttribute('data-slot-count')).toBe(String(count))
+    expect(labels).toHaveLength(count)
+    if (zone === 'America/Havana') expect(labels.slice(0, 2)).toEqual(firstLabels)
+    else expect(labels[0]).toBe(firstLabels[0])
+  })
   it('uses native wall-time windows across DST and leap days', async () => {
     const container = await mount()
     const click = async (key: string) =>
@@ -126,10 +281,8 @@ describe('calendar civil dates and native instants', () => {
       { ...event, utcStart: '2026-03-09T00:30:00Z', utcEnd: '2026-03-09T04:00:00Z' },
     ])
     const container = await mount()
+    await chooseZone(container, 'America/New_York')
     await act(async () => {
-      const select = container.querySelector<HTMLSelectElement>('#calendar-zone')!
-      select.value = 'America/New_York'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
       await vi.advanceTimersByTimeAsync(1)
     })
     expect(container.querySelector('[aria-label="2026-03-08"]')?.textContent).toContain('Meeting')
@@ -147,10 +300,8 @@ describe('calendar civil dates and native instants', () => {
       },
     ])
     const container = await mount()
+    await chooseZone(container, 'Pacific/Honolulu')
     await act(async () => {
-      const select = container.querySelector<HTMLSelectElement>('#calendar-zone')!
-      select.value = 'Pacific/Honolulu'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
       await vi.advanceTimersByTimeAsync(1)
     })
     expect(container.querySelector('[aria-label="2026-03-08"]')?.textContent).toContain('Meeting')
@@ -416,5 +567,26 @@ describe('CalendarPage', () => {
         (button) => button.textContent === 'common.edit',
       ),
     ).toBe(false)
+    expect(
+      [...container.querySelectorAll('button')].some(
+        (button) => button.textContent === 'common.delete',
+      ),
+    ).toBe(false)
+    await act(async () =>
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'calendar.day')!
+        .click(),
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    await act(async () =>
+      [...container.querySelectorAll('button')]
+        .find((button) => button.textContent?.includes('Meeting'))!
+        .click(),
+    )
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).not.toContain('common.edit')
+    expect(dialog.textContent).not.toContain('common.delete')
   })
 })

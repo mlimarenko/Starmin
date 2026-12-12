@@ -44,7 +44,11 @@ test('the rendered import stores one native series that exports and re-imports w
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     // The dialog defaults to the signed-in user's own writable default calendar.
-    await expect(dialog.locator('#calendar-import-destination')).toHaveValue(calendarId)
+    const calendars = await sdk.listCalendars({ client: session.client })
+    expect(calendars.response?.status).toBe(200)
+    const destination = calendars.data?.find((calendar) => calendar.id === calendarId)
+    expect(destination).toBeDefined()
+    await expect(dialog.locator('#calendar-import-destination')).toHaveText(destination!.name)
     await dialog.locator('#calendar-import-file').setInputFiles({
       name: 'series.ics',
       mimeType: 'text/calendar',

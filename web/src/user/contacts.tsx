@@ -6,7 +6,15 @@
  * change reloads from the native account. Controls are keyboard reachable and
  * labelled; the table scrolls inside its own container on narrow viewports.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { Download, Pencil, Plus, Search, Settings2, Trash2, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -31,6 +39,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  useDialogReturnFocus,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -147,7 +156,8 @@ function useDebounced<T>(value: T, delay: number): T {
 
 interface IconButtonProps {
   label: string
-  onClick: () => void
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void
+  ref?: React.Ref<HTMLButtonElement>
   disabled?: boolean
   busy?: boolean
   children: ReactNode
@@ -157,10 +167,11 @@ interface IconButtonProps {
  * An icon-only row action. The lucide glyph stays hidden from assistive tech and
  * the translated label is the accessible name, so every action is announced.
  */
-function IconButton({ label, onClick, disabled, busy, children }: IconButtonProps) {
+function IconButton({ label, onClick, disabled, busy, children, ref }: IconButtonProps) {
   return (
     <Button
       type="button"
+      ref={ref}
       variant="ghost"
       size="icon-sm"
       aria-label={label}
@@ -233,9 +244,17 @@ interface ContactDialogProps {
   defaultBook: string
   onClose: () => void
   onSaved: () => void
+  onCloseAutoFocus: (event: Event) => void
 }
 
-function ContactDialog({ contact, booksQuery, defaultBook, onClose, onSaved }: ContactDialogProps) {
+function ContactDialog({
+  contact,
+  booksQuery,
+  defaultBook,
+  onClose,
+  onSaved,
+  onCloseAutoFocus,
+}: ContactDialogProps) {
   const { t, formatError } = useI18n()
   const [input, setInput] = useState<ContactForm>(() =>
     contact
@@ -320,7 +339,10 @@ function ContactDialog({ contact, booksQuery, defaultBook, onClose, onSaved }: C
 
   return (
     <Dialog open onOpenChange={(next) => !next && !saving && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+      >
         <DialogHeader>
           <DialogTitle>{contact ? t('contacts.editTitle') : t('contacts.createTitle')}</DialogTitle>
           <DialogDescription>{t('contacts.formHint')}</DialogDescription>
@@ -769,6 +791,8 @@ export function ContactsPage() {
   const [exporting, setExporting] = useState<string | null>(null)
   const exportController = useRef<AbortController | null>(null)
   useEffect(() => () => exportController.current?.abort(), [])
+  const returnFocus = useDialogReturnFocus()
+  const contactEditButtons = useRef(new Map<string, HTMLButtonElement>())
 
   // Personal data lives only in queries keyed under `['mail-user', …]`, so logout
   // can erase every cached contact without residue from a previous session.
@@ -810,6 +834,16 @@ export function ContactsPage() {
   function refresh() {
     setPositions([])
     void client.invalidateQueries({ queryKey: ['mail-user', 'contacts'] })
+  }
+
+  function openContact(detail: ContactDetail | 'new', trigger?: HTMLElement) {
+    if (trigger) returnFocus.capture(trigger)
+    setDialog(detail)
+  }
+
+  function closeContact() {
+    returnFocus.close()
+    setDialog(null)
   }
 
   function chooseSuggestion(suggestion: ContactSuggestion) {
@@ -872,9 +906,9 @@ export function ContactsPage() {
   const nextPosition = listQuery.isSuccess ? page?.next_position : undefined
 
   return (
-    <section className="flex flex-col gap-4 p-4 sm:p-6" aria-labelledby="contacts-title">
+    <section className="flex min-w-0 flex-col gap-4" aria-labelledby="contacts-title">
       <header className="flex flex-col gap-1">
-        <h1 id="contacts-title" className="text-xl font-semibold">
+        <h1 id="contacts-title" className="text-2xl font-semibold">
           {t('contacts.title')}
         </h1>
         <p className="text-sm text-muted-foreground">{t('contacts.description')}</p>
@@ -977,7 +1011,10 @@ export function ContactsPage() {
         </Select>
 
         <div className="flex flex-wrap gap-2">
-          <Button type="button" onClick={() => setDialog('new')}>
+          <Button
+            type="button"
+            onClick={(event) => openContact('new', event.currentTarget as HTMLElement)}
+          >
             <Plus aria-hidden /> {t('contacts.new')}
           </Button>
           <Button
@@ -1015,8 +1052,12 @@ export function ContactsPage() {
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{t('contacts.name')}</TableHead>
-              <TableHead scope="col">{t('contacts.organization')}</TableHead>
-              <TableHead scope="col">{t('contacts.email')}</TableHead>
+              <TableHead scope="col" className="hidden sm:table-cell">
+                {t('contacts.organization')}
+              </TableHead>
+              <TableHead scope="col" className="hidden sm:table-cell">
+                {t('contacts.email')}
+              </TableHead>
               <TableHead scope="col" className="text-right">
                 {t('contacts.actions')}
               </TableHead>
@@ -1025,9 +1066,23 @@ export function ContactsPage() {
           <TableBody>
             {items.map((contact) => (
               <TableRow key={contact.id}>
-                <TableCell className="font-medium">{contact.full_name}</TableCell>
-                <TableCell>{contact.organization ?? ''}</TableCell>
-                <TableCell>{contact.primary_email ?? ''}</TableCell>
+                <TableCell className="max-w-0 font-medium">
+                  <span className="block break-words">{contact.full_name}</span>
+                  {contact.organization ? (
+                    <span className="block break-all text-xs font-normal text-muted-foreground sm:hidden">
+                      {contact.organization}
+                    </span>
+                  ) : null}
+                  {contact.primary_email ? (
+                    <span className="block break-all text-xs font-normal text-muted-foreground sm:hidden">
+                      {contact.primary_email}
+                    </span>
+                  ) : null}
+                </TableCell>
+                <TableCell className="hidden sm:table-cell">{contact.organization ?? ''}</TableCell>
+                <TableCell className="hidden sm:table-cell">
+                  {contact.primary_email ?? ''}
+                </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-1">
                     <IconButton
@@ -1040,7 +1095,15 @@ export function ContactsPage() {
                     </IconButton>
                     <IconButton
                       label={t('contacts.editLabel', { name: contact.full_name })}
-                      onClick={() => {
+                      ref={(node) => {
+                        if (node) contactEditButtons.current.set(contact.id, node)
+                        else contactEditButtons.current.delete(contact.id)
+                      }}
+                      onClick={(event) => {
+                        const trigger = event.currentTarget
+                        returnFocus.capture(
+                          () => contactEditButtons.current.get(contact.id) ?? trigger,
+                        )
                         getContact(contact.id)
                           .then((detail) => setDialog(detail))
                           .catch((caught: unknown) => toast.error(formatError(caught)))
@@ -1077,9 +1140,10 @@ export function ContactsPage() {
           contact={dialog === 'new' ? null : dialog}
           booksQuery={booksQuery}
           defaultBook={defaultBook}
-          onClose={() => setDialog(null)}
+          onClose={closeContact}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
           onSaved={() => {
-            setDialog(null)
+            closeContact()
             refresh()
           }}
         />

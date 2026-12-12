@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 
 import { meQuery, useBulkListMutation, useDomains, useListMutations, useLists } from '@/api/queries'
 import { ErrorState, LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { MobileList, MobileListEmpty } from '@/components/table/mobile-list'
 import { Pagination } from '@/components/pagination'
 import type { ListDetail } from '@/api/endpoints'
@@ -229,13 +230,15 @@ function ListsPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold tracking-tight">{t('lists.title')}</h1>
-        <Button size="sm" disabled={!canManage} onClick={() => setCreateOpen(true)}>
-          <Plus className="size-4" aria-hidden />
-          {t('lists.new')}
-        </Button>
-      </div>
+      <PageHeader
+        title={t('lists.title')}
+        actions={
+          <Button size="sm" disabled={!canManage} onClick={() => setCreateOpen(true)}>
+            <Plus className="size-4" aria-hidden />
+            {t('lists.new')}
+          </Button>
+        }
+      />
 
       <TableToolbar controls={controls} />
       <TableBulkActions

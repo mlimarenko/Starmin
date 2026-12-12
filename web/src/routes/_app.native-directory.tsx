@@ -22,6 +22,7 @@ import {
 } from '@/api/queries'
 import { ErrorState, LoadingState } from '@/components/data-state'
 import { OAuthClientsTab, RolesTab } from '@/components/native-privileged'
+import { PageHeader } from '@/components/page-header'
 import { Pagination } from '@/components/pagination'
 import { TabSelect } from '@/components/tab-select'
 import { RemoteTableBody, TableColumnHead, TableToolbar } from '@/components/table/controls'
@@ -37,6 +38,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  useDialogReturnFocus,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -48,7 +50,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@piping-space/ui'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useI18n } from '@/i18n/provider'
 import { tableSearch } from '@/lib/search-params'
 import { pageSize } from '@/lib/pagination'
@@ -110,7 +112,7 @@ function NativeDirectoryPage() {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col gap-4">
-      <h1 className="text-lg font-semibold tracking-tight">{t('nativeDirectory.title')}</h1>
+      <PageHeader title={t('nativeDirectory.title')} />
       <Tabs
         activationMode="manual"
         value={active}
@@ -181,6 +183,7 @@ function GroupsTab({
   const [deleting, setDeleting] = useState<GroupSummary | null>(null)
   const [memberGroup, setMemberGroup] = useState<GroupSummary | null>(null)
   const memberTrigger = useRef<HTMLButtonElement>(null)
+  const returnFocus = useDialogReturnFocus()
   const columns: ColumnDef<GroupSummary>[] = [
     { id: 'email', header: t('nativeDirectory.email') },
     {
@@ -202,7 +205,14 @@ function GroupsTab({
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <TableToolbar controls={controls} />
-        <Button size="sm" disabled={!canManage} onClick={() => setDialog({ kind: 'create' })}>
+        <Button
+          size="sm"
+          disabled={!canManage}
+          onClick={(event) => {
+            returnFocus.capture(event.currentTarget)
+            setDialog({ kind: 'create' })
+          }}
+        >
           <Plus className="size-4" aria-hidden />
           {t('nativeDirectory.newGroup')}
         </Button>
@@ -220,9 +230,9 @@ function GroupsTab({
           {items.map((group) => (
             <li key={group.id} className="flex items-start gap-2 p-3">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{group.email}</p>
+                <p className="font-medium break-all">{group.email}</p>
                 {group.description ? (
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  <p className="mt-0.5 text-xs break-words text-muted-foreground">
                     {group.description}
                   </p>
                 ) : null}
@@ -251,7 +261,10 @@ function GroupsTab({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={`${t('common.edit')} ${group.email}`}
-                    onClick={() => setDialog({ kind: 'edit', row: group })}
+                    onClick={(event) => {
+                      returnFocus.capture(event.currentTarget)
+                      setDialog({ kind: 'edit', row: group })
+                    }}
                   >
                     <Pencil className="size-4" aria-hidden />
                   </Button>
@@ -259,7 +272,10 @@ function GroupsTab({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={`${t('common.delete')} ${group.email}`}
-                    onClick={() => setDeleting(group)}
+                    onClick={(event) => {
+                      returnFocus.capture(event.currentTarget)
+                      setDeleting(group)
+                    }}
                   >
                     <Trash2 className="size-4" aria-hidden />
                   </Button>
@@ -328,7 +344,10 @@ function GroupsTab({
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`${t('common.edit')} ${group.email}`}
-                        onClick={() => setDialog({ kind: 'edit', row: group })}
+                        onClick={(event) => {
+                          returnFocus.capture(event.currentTarget)
+                          setDialog({ kind: 'edit', row: group })
+                        }}
                       >
                         <Pencil className="size-4" aria-hidden />
                       </Button>
@@ -336,7 +355,10 @@ function GroupsTab({
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`${t('common.delete')} ${group.email}`}
-                        onClick={() => setDeleting(group)}
+                        onClick={(event) => {
+                          returnFocus.capture(event.currentTarget)
+                          setDeleting(group)
+                        }}
                       >
                         <Trash2 className="size-4" aria-hidden />
                       </Button>
@@ -358,7 +380,15 @@ function GroupsTab({
         />
       ) : null}
       {dialog ? (
-        <GroupDialogForm state={dialog} onOpenChange={(open) => !open && setDialog(null)} />
+        <GroupDialogForm
+          state={dialog}
+          onOpenChange={(open) => {
+            if (open) return
+            returnFocus.close()
+            setDialog(null)
+          }}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+        />
       ) : null}
       {memberGroup ? (
         <GroupMembersDialog
@@ -371,7 +401,12 @@ function GroupsTab({
       {deleting ? (
         <DeleteDialog
           target={{ kind: 'group', row: deleting }}
-          onOpenChange={(open) => !open && setDeleting(null)}
+          onOpenChange={(open) => {
+            if (open) return
+            returnFocus.close()
+            setDeleting(null)
+          }}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         />
       ) : null}
     </>
@@ -581,6 +616,7 @@ function ResourcesTab({
   const items = data?.items ?? []
   const [dialog, setDialog] = useState<ResourceDialog>(null)
   const [deleting, setDeleting] = useState<ResourceSummary | null>(null)
+  const returnFocus = useDialogReturnFocus()
   const kindLabel = (kind: string) =>
     t(kind === 'room' ? 'nativeDirectory.kindRoom' : 'nativeDirectory.kindEquipment')
   const bookingLabel = (booking: string) =>
@@ -618,7 +654,14 @@ function ResourcesTab({
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <TableToolbar controls={controls} />
-        <Button size="sm" disabled={!canManage} onClick={() => setDialog({ kind: 'create' })}>
+        <Button
+          size="sm"
+          disabled={!canManage}
+          onClick={(event) => {
+            returnFocus.capture(event.currentTarget)
+            setDialog({ kind: 'create' })
+          }}
+        >
           <Plus className="size-4" aria-hidden />
           {t('nativeDirectory.newResource')}
         </Button>
@@ -636,9 +679,9 @@ function ResourcesTab({
           {items.map((resource) => (
             <li key={resource.id} className="flex items-start gap-2 p-3">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{resource.email}</p>
+                <p className="font-medium break-all">{resource.email}</p>
                 {resource.description ? (
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  <p className="mt-0.5 text-xs break-words text-muted-foreground">
                     {resource.description}
                   </p>
                 ) : null}
@@ -654,7 +697,10 @@ function ResourcesTab({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={`${t('common.edit')} ${resource.email}`}
-                    onClick={() => setDialog({ kind: 'edit', row: resource })}
+                    onClick={(event) => {
+                      returnFocus.capture(event.currentTarget)
+                      setDialog({ kind: 'edit', row: resource })
+                    }}
                   >
                     <Pencil className="size-4" aria-hidden />
                   </Button>
@@ -662,7 +708,10 @@ function ResourcesTab({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={`${t('common.delete')} ${resource.email}`}
-                    onClick={() => setDeleting(resource)}
+                    onClick={(event) => {
+                      returnFocus.capture(event.currentTarget)
+                      setDeleting(resource)
+                    }}
                   >
                     <Trash2 className="size-4" aria-hidden />
                   </Button>
@@ -717,7 +766,10 @@ function ResourcesTab({
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`${t('common.edit')} ${resource.email}`}
-                        onClick={() => setDialog({ kind: 'edit', row: resource })}
+                        onClick={(event) => {
+                          returnFocus.capture(event.currentTarget)
+                          setDialog({ kind: 'edit', row: resource })
+                        }}
                       >
                         <Pencil className="size-4" aria-hidden />
                       </Button>
@@ -725,7 +777,10 @@ function ResourcesTab({
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`${t('common.delete')} ${resource.email}`}
-                        onClick={() => setDeleting(resource)}
+                        onClick={(event) => {
+                          returnFocus.capture(event.currentTarget)
+                          setDeleting(resource)
+                        }}
                       >
                         <Trash2 className="size-4" aria-hidden />
                       </Button>
@@ -750,13 +805,23 @@ function ResourcesTab({
         <ResourceDialogForm
           state={dialog}
           canManageDelegates={canManageMembers}
-          onOpenChange={(open) => !open && setDialog(null)}
+          onOpenChange={(open) => {
+            if (open) return
+            returnFocus.close()
+            setDialog(null)
+          }}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         />
       ) : null}
       {deleting ? (
         <DeleteDialog
           target={{ kind: 'resource', row: deleting }}
-          onOpenChange={(open) => !open && setDeleting(null)}
+          onOpenChange={(open) => {
+            if (open) return
+            returnFocus.close()
+            setDeleting(null)
+          }}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         />
       ) : null}
     </>
@@ -766,9 +831,11 @@ function ResourcesTab({
 function GroupDialogForm({
   state,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   state: GroupDialog
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus: (event: Event) => void
 }) {
   const { t, formatError } = useI18n()
   const domains = useDomains()
@@ -797,7 +864,7 @@ function GroupDialogForm({
         if (!value) reset()
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>
             {editing ? t('nativeDirectory.editGroupTitle') : t('nativeDirectory.createGroupTitle')}
@@ -917,10 +984,12 @@ function ResourceDialogForm({
   state,
   canManageDelegates,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   state: ResourceDialog
   canManageDelegates: boolean
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus: (event: Event) => void
 }) {
   const { t, formatError } = useI18n()
   const domains = useDomains()
@@ -961,7 +1030,7 @@ function ResourceDialogForm({
         if (!value) reset()
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>
             {editing
@@ -1198,9 +1267,11 @@ function ResourceDialogForm({
 function DeleteDialog({
   target,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   target: DeleteTarget | null
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus: (event: Event) => void
 }) {
   const { t, formatError } = useI18n()
   const { removeGroup, removeResource } = useNativeDirectoryMutations()
@@ -1218,7 +1289,7 @@ function DeleteDialog({
         if (!open) setConfirm('')
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>
             {target?.kind === 'group'

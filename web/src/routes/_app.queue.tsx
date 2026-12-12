@@ -15,6 +15,7 @@ import {
 } from '@/api/queries'
 import { currentTablePage, useRemoteTable } from '@/components/table/remote-table'
 import { ErrorState, LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { Pagination } from '@/components/pagination'
 import {
   RemoteTableBody,
@@ -155,7 +156,7 @@ function QueuePage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
-      <h1 className="text-lg font-semibold tracking-tight">{t('queue.title')}</h1>
+      <PageHeader title={t('queue.title')} />
 
       <TableToolbar controls={controls} />
       <TableBulkActions

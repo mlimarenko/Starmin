@@ -480,11 +480,14 @@ describe('SpamTagsSection', () => {
       await act(async () =>
         view.container.querySelector<HTMLButtonElement>('button[aria-label="Edit: SPAM"]')!.click(),
       )
-      const select = document.querySelector<HTMLSelectElement>('[role="dialog"] select')!
-      await act(async () => {
-        select.value = 'Reject'
-        select.dispatchEvent(new Event('change', { bubbles: true }))
-      })
+      const select = document.querySelector<HTMLButtonElement>('[role="dialog"] [role="combobox"]')!
+      await act(async () =>
+        select.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
+      )
+      const reject = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (option) => option.textContent === 'Reject the message',
+      )!
+      await act(async () => reject.click())
       expect(document.querySelector('[role="dialog"] input[type="number"]')).toBeNull()
       await act(async () =>
         document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(),

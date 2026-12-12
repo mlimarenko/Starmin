@@ -12,6 +12,13 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useI18n } from '@/i18n/provider'
 import type { Calendar } from './calendar-api'
 
@@ -109,23 +116,26 @@ export function CalendarImportDialog(props: CalendarImportProps) {
         >
           <div className="grid min-w-0 gap-2">
             <Label htmlFor="calendar-import-destination">{t('calendar.importDestination')}</Label>
-            <select
-              id="calendar-import-destination"
-              className="h-9 w-full min-w-0 rounded-md border bg-background px-2"
-              value={calendarId}
+            <Select
+              value={calendarId ? `calendar:${calendarId}` : '__none'}
               disabled={pending || attempted}
-              onChange={(event) => {
-                setCalendarId(event.target.value)
+              onValueChange={(value) => {
+                setCalendarId(value === '__none' ? '' : value.slice('calendar:'.length))
                 setConfirmed(false)
               }}
             >
-              <option value="">{t('calendar.importNeedsCalendar')}</option>
-              {writable.map((calendar) => (
-                <option key={calendar.id} value={calendar.id}>
-                  {calendar.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="calendar-import-destination" className="w-full min-w-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none">{t('calendar.importNeedsCalendar')}</SelectItem>
+                {writable.map((calendar) => (
+                  <SelectItem key={calendar.id} value={`calendar:${calendar.id}`}>
+                    {calendar.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {props.source === 'file' ? (
               <>
                 <Label htmlFor="calendar-import-file">{t('calendar.importFile')}</Label>

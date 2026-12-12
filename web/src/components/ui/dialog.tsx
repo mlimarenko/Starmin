@@ -5,6 +5,39 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 
 import { Button } from '@/components/ui/button'
 
+function useDialogReturnFocus() {
+  const target = React.useRef<(() => HTMLElement | null) | null>(null)
+  const closing = React.useRef(false)
+  const mounted = React.useRef(false)
+
+  React.useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  return {
+    capture(element: HTMLElement | (() => HTMLElement | null)) {
+      target.current = typeof element === 'function' ? element : () => element
+      closing.current = false
+    },
+    close() {
+      closing.current = true
+    },
+    onCloseAutoFocus(event: Event) {
+      event.preventDefault()
+      if (!closing.current) return
+      closing.current = false
+      const element = target.current?.()
+      target.current = null
+      if (mounted.current && element?.isConnected && !element.matches(':disabled')) {
+        element.focus()
+      }
+    },
+  }
+}
+
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }
@@ -139,4 +172,5 @@ export {
   DialogPortal,
   DialogTitle,
   DialogTrigger,
+  useDialogReturnFocus,
 }

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileDown, FileUp, MoreHorizontal, Plus } from 'lucide-react'
 import { ErrorState } from '@/components/data-state'
 import { Button } from '@/components/ui/button'
+import { Combobox } from '@/components/ui/combobox'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,12 +14,20 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  useDialogReturnFocus,
 } from '@/components/ui/dialog'
 import { useI18n } from '@/i18n/provider'
 import {
@@ -87,6 +96,101 @@ function occursOn(event: CalendarEvent, date: string, zone: string): boolean {
   // Exclusive end: an event ending at midnight does not occupy the next day.
   const end = zonedDate(new Date(new Date(event.utcEnd).getTime() - 1).toISOString(), zone)
   return date >= start && date <= end
+}
+
+function civilDayStart(day: string, zone: string): number {
+  const midnight = Date.parse(`${day}T00:00:00Z`)
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  })
+  const wallTime = (instant: number) => {
+    const parts = formatter.formatToParts(new Date(instant))
+    const part = (name: string) => Number(parts.find((entry) => entry.type === name)?.value)
+    return Date.UTC(
+      part('year'),
+      part('month') - 1,
+      part('day'),
+      part('hour'),
+      part('minute'),
+      part('second'),
+    )
+  }
+  const offsets = new Set<number>()
+  for (let hour = -48; hour <= 48; hour += 3) {
+    const instant = midnight + hour * 3600000
+    offsets.add(wallTime(instant) - instant)
+  }
+  const candidates = [...offsets]
+    .map((offset) => midnight - offset)
+    .filter((instant) => wallTime(instant) === midnight)
+  if (candidates.length) return Math.min(...candidates)
+
+  // Midnight can be skipped. Find the first instant in the civil date instead.
+  let lower = midnight - 48 * 3600000
+  for (let upper = lower + 3600000; upper <= midnight + 48 * 3600000; upper += 3600000) {
+    if (wallTime(upper) >= midnight) {
+      while (upper - lower > 1000) {
+        const middle = Math.floor((lower + upper) / 2000) * 1000
+        if (wallTime(middle) >= midnight) upper = middle
+        else lower = middle
+      }
+      return upper
+    }
+    lower = upper
+  }
+  throw new RangeError(`Cannot resolve civil date ${day} in ${zone}`)
+}
+
+function timeGridLanes(events: CalendarEvent[], startOfDay: number, endOfDay: number) {
+  const entries = events
+    .filter(
+      (event) =>
+        !event.showWithoutTime &&
+        Date.parse(event.utcStart) < endOfDay &&
+        Date.parse(event.utcEnd) > startOfDay,
+    )
+    .map((event) => {
+      const start = (Math.max(Date.parse(event.utcStart), startOfDay) - startOfDay) / 60000
+      const end = (Math.min(Date.parse(event.utcEnd), endOfDay) - startOfDay) / 60000
+      return {
+        event,
+        start,
+        end,
+        lane: 0,
+        lanes: 1,
+      }
+    })
+    .sort((a, b) => a.start - b.start || b.end - a.end)
+  let group: typeof entries = []
+  let groupEnd = 0
+  const finish = () => {
+    const lanes = Math.max(0, ...group.map((entry) => entry.lane)) + 1
+    for (const entry of group) entry.lanes = lanes
+  }
+  for (const entry of entries) {
+    if (group.length && entry.start >= groupEnd) {
+      finish()
+      group = []
+      groupEnd = 0
+    }
+    const occupied = new Set(
+      group
+        .filter((item) => Math.max(item.end, item.start + 30) > entry.start)
+        .map((item) => item.lane),
+    )
+    while (occupied.has(entry.lane)) entry.lane++
+    group.push(entry)
+    groupEnd = Math.max(groupEnd, entry.end, entry.start + 30)
+  }
+  if (group.length) finish()
+  return entries
 }
 
 interface CalendarEditorProps {
@@ -208,6 +312,7 @@ export function CalendarPage() {
     id: string
   } | null>(null)
   const [pending, setPending] = useState(false)
+  const [detail, setDetail] = useState<CalendarEvent | null>(null)
   const [error, setError] = useState<string | null>(null)
   const calendars = useQuery({
     queryKey: ['mail-user', 'calendar', 'calendars'],
@@ -234,12 +339,32 @@ export function CalendarPage() {
     enabled: !!calendar,
   })
   const writable = !!calendar && (calendar.myRights.mayWriteAll || calendar.myRights.mayWriteOwn)
-  let validZone = true
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: zone }).format()
-  } catch {
-    validZone = false
-  }
+  const validZone = (() => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: zone }).format()
+      return true
+    } catch {
+      return false
+    }
+  })()
+  const gridDays = useMemo(() => {
+    if (!validZone || (view !== 'day' && view !== 'week')) return []
+    return calendarWindow(date, view).days.map((day) => {
+      const start = civilDayStart(day, zone)
+      const end = civilDayStart(shiftDate(day, 1), zone)
+      return {
+        day,
+        start,
+        end,
+        slots: Array.from(
+          { length: Math.ceil((end - start) / 3600000) },
+          (_, index) => start + index * 3600000,
+        ),
+      }
+    })
+  }, [date, view, zone, validZone])
+
+  const returnFocus = useDialogReturnFocus()
 
   function refresh() {
     setCalendarEditor(null)
@@ -247,6 +372,7 @@ export function CalendarPage() {
     setDeleteTarget(null)
     void queryClient.invalidateQueries({ queryKey: ['mail-user', 'calendar'] })
   }
+
   async function download(event: CalendarEvent) {
     if (exportController.current) return
     const controller = new AbortController()
@@ -267,7 +393,9 @@ export function CalendarPage() {
     setPending(true)
     setError(null)
     try {
-      setEventEditor({ event: await getEvent(event.baseEventId ?? event.id), date })
+      const loaded = await getEvent(event.baseEventId ?? event.id)
+      setDetail(null)
+      setEventEditor({ event: loaded, date })
     } catch (cause) {
       setError(formatError(cause))
     } finally {
@@ -305,7 +433,10 @@ export function CalendarPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             disabled={!writable || pending}
-            onClick={() => setEventEditor({ event: null, date })}
+            onClick={(event) => {
+              returnFocus.capture(event.currentTarget)
+              setEventEditor({ event: null, date })
+            }}
           >
             <Plus aria-hidden />
             {t('calendar.newEvent')}
@@ -353,18 +484,18 @@ export function CalendarPage() {
       <div className="flex flex-wrap items-end gap-4">
         <div className="grid gap-2">
           <Label htmlFor="calendar-choice">{t('calendar.calendar')}</Label>
-          <select
-            id="calendar-choice"
-            className="h-9 max-w-60 rounded-md border bg-background px-2"
-            value={calendar?.id ?? ''}
-            onChange={(e) => setSelectedCalendar(e.target.value)}
-          >
-            {calendars.data?.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+          <Select value={calendar?.id ?? ''} onValueChange={setSelectedCalendar}>
+            <SelectTrigger id="calendar-choice" className="w-full max-w-60 min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {calendars.data?.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="grid gap-2">
           <Label htmlFor="calendar-date">{t('calendar.date')}</Label>
@@ -380,18 +511,14 @@ export function CalendarPage() {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="calendar-zone">{t('calendar.timezone')}</Label>
-          <select
+          <Combobox
             id="calendar-zone"
-            className="h-9 max-w-60 rounded-md border bg-background px-2"
             value={zone}
-            onChange={(e) => setZone(e.target.value)}
-          >
-            {Array.from(new Set([zone, 'UTC', ...Intl.supportedValuesOf('timeZone')])).map(
-              (name) => (
-                <option key={name}>{name}</option>
-              ),
-            )}
-          </select>
+            options={Array.from(new Set([zone, 'UTC', ...Intl.supportedValuesOf('timeZone')]))}
+            onValueChange={setZone}
+            searchLabel={t('calendar.searchTimezone')}
+            emptyLabel={t('calendar.noTimezone')}
+          />
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -438,7 +565,138 @@ export function CalendarPage() {
         <p role="status">{t('common.loading')}</p>
       ) : null}
       {calendars.isSuccess && !calendar ? <p>{t('calendar.noCalendars')}</p> : null}
-      {calendar && validZone ? (
+      {calendar && validZone && (view === 'day' || view === 'week') ? (
+        <div
+          className="min-w-0 overflow-x-auto"
+          tabIndex={0}
+          role="region"
+          aria-label={`${t('calendar.view')} (${zone})`}
+        >
+          <p className="text-xs text-muted-foreground">{zone}</p>
+          <div
+            className="grid gap-1"
+            style={{
+              minWidth: view === 'week' ? '56rem' : '16rem',
+              gridTemplateColumns: `3.5rem repeat(${window.days.length}, minmax(0, 1fr))`,
+            }}
+          >
+            <div className="break-all text-xs text-muted-foreground">
+              {gridDays.find((item) => item.slots.length !== 24)?.day ?? date}
+            </div>
+            {window.days.map((day) => (
+              <div key={day} className="min-w-0 text-center text-sm font-medium">
+                {day}
+              </div>
+            ))}
+            <div className="text-xs text-muted-foreground">{t('calendar.allDay')}</div>
+            {window.days.map((day) => (
+              <div key={day} className="grid content-start gap-1">
+                {events.data
+                  ?.filter((event) => event.showWithoutTime && occursOn(event, day, zone))
+                  .map((event) => (
+                    <Button
+                      key={event.id}
+                      variant="secondary"
+                      className="h-auto min-w-0 justify-start whitespace-normal"
+                      onClick={(click) => {
+                        returnFocus.capture(click.currentTarget)
+                        setDetail(event)
+                      }}
+                    >
+                      {event.title ?? t('calendar.untitled')}
+                    </Button>
+                  ))}
+              </div>
+            ))}
+            {(() => {
+              const reference =
+                gridDays.find((item) => item.slots.length !== 24) ??
+                gridDays.find((item) => item.day === date) ??
+                gridDays[0]
+              if (!reference) return null
+              const formatter = new Intl.DateTimeFormat('en-GB', {
+                timeZone: zone,
+                hour: '2-digit',
+                minute: '2-digit',
+                hourCycle: 'h23',
+                timeZoneName: 'shortOffset',
+              })
+              return (
+                <div
+                  data-calendar-gutter={reference.day}
+                  className="relative"
+                  style={{ height: ((reference.end - reference.start) / 3600000) * 64 }}
+                >
+                  {reference.slots.map((instant, index) => {
+                    const parts = formatter.formatToParts(new Date(instant))
+                    return (
+                      <span
+                        key={instant}
+                        data-calendar-slot
+                        className="absolute right-1 text-right text-xs tabular-nums text-muted-foreground"
+                        style={{ top: index * 64 }}
+                      >
+                        {parts
+                          .filter((part) => part.type !== 'timeZoneName')
+                          .map((part) => part.value)
+                          .join('')
+                          .trim()}{' '}
+                        <span className="block">
+                          {parts.find((part) => part.type === 'timeZoneName')?.value}
+                        </span>
+                      </span>
+                    )
+                  })}
+                </div>
+              )
+            })()}
+            {gridDays.map(({ day, start: dayStart, end: dayEnd, slots }) => (
+              <div
+                key={day}
+                aria-label={day}
+                data-slot-count={slots.length}
+                className="relative border-x"
+                style={{
+                  height: ((dayEnd - dayStart) / 3600000) * 64,
+                  backgroundImage:
+                    'repeating-linear-gradient(to bottom, var(--border) 0, var(--border) 1px, transparent 1px, transparent 64px)',
+                }}
+              >
+                {timeGridLanes(events.data ?? [], dayStart, dayEnd).map(
+                  ({ event, start, end, lane, lanes }) => (
+                    <button
+                      key={event.id}
+                      type="button"
+                      className="absolute overflow-y-auto rounded border bg-secondary p-1 text-left text-xs break-words text-secondary-foreground focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-ring"
+                      style={{
+                        top: (start * 64) / 60,
+                        height: Math.max(32, ((end - start) * 64) / 60),
+                        left: `${(lane * 100) / lanes}%`,
+                        width: `${100 / lanes}%`,
+                      }}
+                      onClick={(click) => {
+                        returnFocus.capture(click.currentTarget)
+                        setDetail(event)
+                      }}
+                    >
+                      <span className="block font-semibold">
+                        {event.title ?? t('calendar.untitled')}
+                      </span>
+                      <span>
+                        {new Intl.DateTimeFormat(lang, {
+                          timeZone: zone,
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        }).format(new Date(event.utcStart))}
+                      </span>
+                    </button>
+                  ),
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : calendar && validZone ? (
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('calendar.view')}>
           <div
             className="grid gap-1.5"
@@ -504,7 +762,10 @@ export function CalendarPage() {
                         className="text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-60"
                         aria-label={t('calendar.addOnDate', { date: day })}
                         title={t('calendar.addOnDate', { date: day })}
-                        onClick={() => setEventEditor({ event: null, date: day })}
+                        onClick={(event) => {
+                          returnFocus.capture(event.currentTarget)
+                          setEventEditor({ event: null, date: day })
+                        }}
                       >
                         <Plus aria-hidden className="size-3.5" />
                       </Button>
@@ -533,7 +794,10 @@ export function CalendarPage() {
                             size={compact ? 'xs' : 'sm'}
                             variant="outline"
                             disabled={!writable || pending}
-                            onClick={() => void edit(event)}
+                            onClick={(reactEvent) => {
+                              returnFocus.capture(reactEvent.currentTarget)
+                              void edit(event)
+                            }}
                           >
                             {t('common.edit')}
                           </Button>
@@ -570,6 +834,69 @@ export function CalendarPage() {
           </div>
         </div>
       ) : null}
+      {detail ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              returnFocus.close()
+              setDetail(null)
+            }
+          }}
+        >
+          <DialogContent onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
+            <DialogHeader>
+              <DialogTitle>{detail.title ?? t('calendar.untitled')}</DialogTitle>
+              <DialogDescription>
+                {detail.showWithoutTime
+                  ? t('calendar.allDay')
+                  : `${new Intl.DateTimeFormat(lang, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(detail.utcStart))} (${zone})`}
+              </DialogDescription>
+            </DialogHeader>
+            {detail.isOrigin ? (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  disabled={!writable || pending}
+                  onClick={() => {
+                    const event = detail
+                    void edit(event)
+                  }}
+                >
+                  {t('common.edit')}
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={!writable || pending}
+                  onClick={() => {
+                    setDeleteTarget({ kind: 'event', id: detail.baseEventId ?? detail.id })
+                    setDetail(null)
+                  }}
+                >
+                  {t('common.delete')}
+                </Button>
+              </div>
+            ) : (
+              <InviteActions
+                event={detail}
+                onResponded={() => {
+                  returnFocus.close()
+                  setDetail(null)
+                  refresh()
+                }}
+              />
+            )}
+            <Button
+              variant="outline"
+              disabled={exporting !== null}
+              onClick={() => void download(detail)}
+            >
+              <FileDown aria-hidden />
+              {t(exporting === detail.id ? 'common.loading' : 'calendar.export')}
+            </Button>
+          </DialogContent>
+        </Dialog>
+      ) : null}
       {importing && calendar ? (
         <CalendarImportDialog
           source="file"
@@ -601,8 +928,15 @@ export function CalendarPage() {
           }
           date={eventEditor.date}
           timeZone={zone}
-          onClose={() => setEventEditor(null)}
-          onSaved={refresh}
+          onClose={() => {
+            returnFocus.close()
+            setEventEditor(null)
+          }}
+          onSaved={() => {
+            returnFocus.close()
+            refresh()
+          }}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         />
       ) : null}
       {deleteTarget ? (

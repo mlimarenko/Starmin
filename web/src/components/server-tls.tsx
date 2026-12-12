@@ -110,7 +110,7 @@ export function ServerTls() {
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h1 className="text-lg font-semibold tracking-tight">{t('server.tlsMetadata.title')}</h1>
+        <h2 className="text-base font-semibold">{t('server.tlsMetadata.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('server.tlsMetadata.readOnlyHint')}</p>
       </div>
       {tls.isPending ? (

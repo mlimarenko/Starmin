@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type KeyboardEvent,
 } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -194,12 +195,14 @@ function FolderDialog({
   defaultParentId,
   onClose,
   onSaved,
+  onRestoreFocus,
 }: {
   folder: Folder | null
   parents: FolderNode[]
   defaultParentId: string | null
   onClose: () => void
   onSaved: () => void
+  onRestoreFocus: () => void
 }) {
   const { t, formatError } = useI18n()
   const [name, setName] = useState(folder?.name ?? '')
@@ -234,7 +237,12 @@ function FolderDialog({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          onRestoreFocus()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>
             {t(folder ? 'personalMail.renameFolder' : 'personalMail.createFolder')}
@@ -297,32 +305,34 @@ function FolderDialog({
   )
 }
 
-/**
- * One desktop folder branch. Plain nested lists and buttons keep standard Tab
- * order; no `role="tree"` is claimed without roving-key navigation behind it.
- */
 function FolderBranch({
   node,
   selectedId,
   collapsedIds,
   onToggle,
   onSelect,
+  focusId,
+  onFocus,
 }: {
   node: FolderNode
   selectedId: string | undefined
   collapsedIds: ReadonlySet<string>
   onToggle: (id: string) => void
   onSelect: (id: string) => void
+  focusId: string | undefined
+  onFocus: (id: string) => void
 }) {
   const { t } = useI18n()
   const collapsed = collapsedIds.has(node.folder.id)
   const selected = node.folder.id === selectedId
   return (
-    <li>
+    <li role="none">
       <div className="flex min-w-0 items-center gap-1">
         {node.children.length > 0 ? (
           <button
             type="button"
+            tabIndex={-1}
+            aria-hidden="true"
             aria-expanded={!collapsed}
             aria-label={t(collapsed ? 'personalMail.expandFolder' : 'personalMail.collapseFolder')}
             className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
@@ -340,6 +350,18 @@ function FolderBranch({
         <Button
           variant={selected ? 'secondary' : 'ghost'}
           className="min-w-0 flex-1 justify-between"
+          role="treeitem"
+          data-folder-id={node.folder.id}
+          aria-level={node.depth + 1}
+          aria-selected={selected}
+          aria-expanded={node.children.length ? !collapsed : undefined}
+          aria-owns={
+            node.children.length && !collapsed
+              ? `folder-group-${encodeURIComponent(node.folder.id)}`
+              : undefined
+          }
+          tabIndex={focusId === node.folder.id ? 0 : -1}
+          onFocus={() => onFocus(node.folder.id)}
           aria-current={selected ? 'page' : undefined}
           onClick={() => onSelect(node.folder.id)}
         >
@@ -348,7 +370,11 @@ function FolderBranch({
         </Button>
       </div>
       {node.children.length > 0 && !collapsed ? (
-        <ul className="ml-3 flex min-w-0 flex-col gap-1 border-l pl-1">
+        <ul
+          id={`folder-group-${encodeURIComponent(node.folder.id)}`}
+          role="group"
+          className="ml-3 flex min-w-0 flex-col gap-1 border-l pl-1"
+        >
           {node.children.map((child) => (
             <FolderBranch
               key={child.folder.id}
@@ -357,6 +383,8 @@ function FolderBranch({
               collapsedIds={collapsedIds}
               onToggle={onToggle}
               onSelect={onSelect}
+              focusId={focusId}
+              onFocus={onFocus}
             />
           ))}
         </ul>
@@ -378,11 +406,17 @@ export function MailPage() {
     queryFn: listIdentities,
   })
   const [chosenFolder, setChosenFolder] = useState<string | null>(null)
+  const [folderSearch, setFolderSearch] = useState('')
+  const [focusedFolder, setFocusedFolder] = useState<string | undefined>()
+  const folderTree = useRef<HTMLUListElement>(null)
   const [search, setSearch] = useState('')
   const query = useDeferredValue(search)
   const [page, setPage] = useState(0)
   const [selected, setSelected] = useState<string | null>(null)
   const [remoteFor, setRemoteFor] = useState<string | null>(null)
+  const reader = useRef<HTMLElement>(null)
+  const messageButtons = useRef(new Map<string, HTMLButtonElement>())
+  const returnFocus = useRef<string | null>(null)
   const [showThread, setShowThread] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -420,17 +454,28 @@ export function MailPage() {
     () => buildFolderForest(localizedFolders(folders.data ?? [], t)),
     [folders.data, t],
   )
-  // A collapsed branch stays collapsed across a refetch, but the chosen folder and
-  // its ancestors are always kept open so the anchor and its children stay visible.
-  const collapsedIds = useMemo(() => {
-    if (collapsedFolders.size === 0) return collapsedFolders
-    const anchor = folderId ? forest.byId.get(folderId) : undefined
-    const keepVisible = new Set<string>(anchor ? [...anchor.ancestors, anchor.folder.id] : [])
-    if (![...collapsedFolders].some((id) => keepVisible.has(id))) return collapsedFolders
-    const next = new Set<string>()
-    for (const id of collapsedFolders) if (!keepVisible.has(id)) next.add(id)
-    return next
-  }, [collapsedFolders, forest, folderId])
+  const matchingForest = useMemo(() => {
+    const term = folderSearch.trim().toLocaleLowerCase()
+    if (!term) return forest
+    const included = new Set<string>()
+    for (const node of forest.nodes) {
+      if (folderPathLabel(node).toLocaleLowerCase().includes(term)) {
+        included.add(node.folder.id)
+        for (const ancestor of node.ancestors) included.add(ancestor)
+      }
+    }
+    return buildFolderForest(
+      forest.nodes.filter((node) => included.has(node.folder.id)).map((node) => node.folder),
+    )
+  }, [forest, folderSearch])
+  const collapsedIds = collapsedFolders
+  const visibleFolders = matchingForest.nodes.filter(
+    (node) => folderSearch.trim() || !node.ancestors.some((id) => collapsedIds.has(id)),
+  )
+  const treeFocusId = visibleFolders.some((node) => node.folder.id === focusedFolder)
+    ? focusedFolder
+    : (visibleFolders.find((node) => node.folder.id === folderId)?.folder.id ??
+      visibleFolders[0]?.folder.id)
   const messages = useQuery({
     queryKey: ['mail-user', 'mail', 'messages', folderId, query, page, perPage],
     queryFn: () =>
@@ -454,6 +499,19 @@ export function MailPage() {
     })
   }, [client])
 
+  useEffect(() => {
+    if (selected) {
+      reader.current?.focus()
+    } else {
+      const id = returnFocus.current
+      returnFocus.current = null
+      if (id) {
+        const button = messageButtons.current.get(id)
+        if (button?.isConnected && !button.disabled) button.focus()
+      }
+    }
+  }, [selected])
+
   function selectFolder(id: string) {
     setChosenFolder(id)
     setSelected(null)
@@ -471,7 +529,58 @@ export function MailPage() {
       return next
     })
   }
+  function focusFolder(id: string | undefined) {
+    if (!id) return
+    const item = [
+      ...(folderTree.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []),
+    ].find((element) => element.dataset.folderId === id)
+    item?.focus()
+  }
+  function handleTreeKey(event: KeyboardEvent<HTMLUListElement>) {
+    const target = event.target as HTMLElement
+    const id = target.dataset.folderId
+    const index = visibleFolders.findIndex((node) => node.folder.id === id)
+    const node = visibleFolders[index]
+    if (!node) return
+    let next: string | undefined
+    switch (event.key) {
+      case 'ArrowDown':
+        next = visibleFolders[index + 1]?.folder.id
+        break
+      case 'ArrowUp':
+        next = visibleFolders[index - 1]?.folder.id
+        break
+      case 'Home':
+        next = visibleFolders[0]?.folder.id
+        break
+      case 'End':
+        next = visibleFolders.at(-1)?.folder.id
+        break
+      case 'ArrowRight':
+        if (node.children.length && collapsedIds.has(id!) && !folderSearch.trim()) toggleFolder(id!)
+        else
+          next = visibleFolders[index + 1]?.ancestors.includes(id!)
+            ? visibleFolders[index + 1]?.folder.id
+            : undefined
+        break
+      case 'ArrowLeft':
+        if (node.children.length && !collapsedIds.has(id!) && !folderSearch.trim())
+          toggleFolder(id!)
+        else next = node.ancestors.at(-1)
+        break
+      case 'Enter':
+      case ' ':
+        event.preventDefault()
+        selectFolder(node.folder.id)
+        return
+      default:
+        return
+    }
+    event.preventDefault()
+    focusFolder(next)
+  }
   function selectMessage(id: string) {
+    returnFocus.current = id
     setSelected(id)
     setRemoteFor(null)
     setShowThread(false)
@@ -560,7 +669,7 @@ export function MailPage() {
 
   const current = message.data
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div className="flex h-full min-h-0 min-w-0 flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold">{t('personalMail.title')}</h1>
         <Button
@@ -588,29 +697,30 @@ export function MailPage() {
               <ErrorState error={folders.error} onRetry={() => void folders.refetch()} />
             ) : (
               <>
-                <div className="lg:hidden">
-                  <Select value={folderId} onValueChange={selectFolder}>
-                    <SelectTrigger aria-label={t('mail.folders')} className="w-full min-w-0">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {forest.nodes.map((node) => (
-                        <SelectItem key={node.folder.id} value={node.folder.id}>
-                          {folderPathLabel(node)} ({node.folder.unread})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <ul className="hidden min-w-0 flex-col gap-1 overflow-x-auto lg:flex">
-                  {forest.roots.map((node) => (
+                <Input
+                  type="search"
+                  aria-label={t('personalMail.searchFolders')}
+                  placeholder={t('personalMail.searchFolders')}
+                  value={folderSearch}
+                  onChange={(event) => setFolderSearch(event.target.value)}
+                />
+                <ul
+                  ref={folderTree}
+                  role="tree"
+                  aria-label={t('mail.folders')}
+                  onKeyDown={handleTreeKey}
+                  className="flex min-w-0 flex-col gap-1"
+                >
+                  {matchingForest.roots.map((node) => (
                     <FolderBranch
                       key={node.folder.id}
                       node={node}
                       selectedId={folderId}
-                      collapsedIds={collapsedIds}
+                      collapsedIds={folderSearch.trim() ? new Set() : collapsedIds}
                       onToggle={toggleFolder}
                       onSelect={selectFolder}
+                      focusId={treeFocusId}
+                      onFocus={setFocusedFolder}
                     />
                   ))}
                 </ul>
@@ -663,14 +773,18 @@ export function MailPage() {
               <ErrorState error={messages.error} onRetry={() => void messages.refetch()} />
             ) : messages.data?.items.length ? (
               <>
-                <ul className="max-h-[65dvh] overflow-y-auto rounded-md border lg:min-h-0 lg:max-h-none lg:flex-1">
+                <ul className="min-w-0 max-h-[65dvh] overflow-y-auto rounded-md border lg:min-h-0 lg:max-h-none lg:flex-1">
                   {messages.data.items.map((item) => (
                     <li key={item.id}>
                       <button
                         type="button"
+                        ref={(node) => {
+                          if (node) messageButtons.current.set(item.id, node)
+                          else messageButtons.current.delete(item.id)
+                        }}
                         aria-current={selected === item.id ? 'true' : undefined}
                         onClick={() => selectMessage(item.id)}
-                        className={`flex w-full flex-col border-b border-l-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${preferences.density === 'compact' ? 'gap-0.5 px-2 py-1' : 'gap-2 p-4'} ${selected === item.id ? 'border-l-primary bg-primary/10' : 'border-l-transparent'}`}
+                        className={`flex w-full min-w-0 flex-col border-b border-l-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${preferences.density === 'compact' ? 'gap-0.5 px-2 py-1' : 'gap-2 p-4'} ${selected === item.id ? 'border-l-primary bg-primary/10' : 'border-l-transparent'}`}
                       >
                         <span
                           className={`flex items-center gap-2 ${item.seen ? '' : 'font-semibold'}`}
@@ -706,6 +820,8 @@ export function MailPage() {
         }
         reader={
           <section
+            ref={reader}
+            tabIndex={-1}
             aria-label={t('personalMail.reader')}
             className={`min-w-0 flex-col gap-4 ${selected ? 'flex' : 'hidden lg:flex'} lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-y-auto`}
           >
@@ -960,6 +1076,14 @@ export function MailPage() {
           defaultParentId={folderId ?? null}
           onClose={() => setEditingFolder(undefined)}
           onSaved={refresh}
+          onRestoreFocus={() => {
+            setFolderSearch('')
+            const ancestors = folderId ? (forest.byId.get(folderId)?.ancestors ?? []) : []
+            setCollapsedFolders(
+              (current) => new Set([...current].filter((id) => !ancestors.includes(id))),
+            )
+            requestAnimationFrame(() => focusFolder(folderId ?? treeFocusId))
+          }}
         />
       ) : null}
       <AlertDialog

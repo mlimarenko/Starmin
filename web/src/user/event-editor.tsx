@@ -30,6 +30,7 @@ interface Props {
   timeZone: string
   onClose: () => void
   onSaved: () => void
+  onCloseAutoFocus: (event: Event) => void
 }
 
 function durationMinutes(duration: string): number {
@@ -44,7 +45,15 @@ function durationMinutes(duration: string): number {
   )
 }
 
-export function EventEditor({ event, calendarId, date, timeZone, onClose, onSaved }: Props) {
+export function EventEditor({
+  event,
+  calendarId,
+  date,
+  timeZone,
+  onClose,
+  onSaved,
+  onCloseAutoFocus,
+}: Props) {
   const { t, formatError } = useI18n()
   const formId = useId()
   const [title, setTitle] = useState(event?.title ?? '')
@@ -114,7 +123,10 @@ export function EventEditor({ event, calendarId, date, timeZone, onClose, onSave
         if (!open && !pending) onClose()
       }}
     >
-      <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden">
+      <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="flex max-h-[90dvh] flex-col overflow-hidden"
+      >
         <DialogHeader className="shrink-0">
           <DialogTitle>{t(event ? 'calendar.editEvent' : 'calendar.newEvent')}</DialogTitle>
           <DialogDescription>{t('calendar.nativeScheduling')}</DialogDescription>

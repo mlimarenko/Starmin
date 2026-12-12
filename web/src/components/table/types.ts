@@ -13,6 +13,7 @@ export interface ColumnDef<T> {
   dataType?: 'string' | 'number' | 'boolean' | 'date' | 'string-array'
   accessor?: (item: T) => unknown
   filterLabel?: (value: string) => string
+  toolbarFilter?: boolean
   cell?: (item: T) => ReactNode
   className?: string
 }

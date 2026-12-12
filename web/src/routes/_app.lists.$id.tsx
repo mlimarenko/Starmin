@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import type { MemberKind } from '@/api/endpoints'
 import { meQuery, queryKeys, useList, useListMutations, useListUpdateState } from '@/api/queries'
 import { EmptyState, ErrorState, LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { FieldHelp } from '@/components/field-help'
 import { ListAdmission } from '@/components/list-admission'
 import {
@@ -140,23 +141,26 @@ function ListPage() {
           <ArrowLeft className="size-4" aria-hidden />
           {t('lists.title')}
         </Link>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="min-w-0 break-all text-xl font-semibold tracking-tight">{data.email}</h1>
-          {canManage ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-              disabled={updating || remove.isPending}
-              onClick={() => {
-                if (client.isMutating(updateFilter) === 0) setDeleteOpen(true)
-              }}
-            >
-              <Trash2 className="size-4" aria-hidden />
-              {t('lists.delete')}
-            </Button>
-          ) : null}
-        </div>
+        <PageHeader
+          title={data.email}
+          titleClassName="break-all"
+          actions={
+            canManage ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                disabled={updating || remove.isPending}
+                onClick={() => {
+                  if (client.isMutating(updateFilter) === 0) setDeleteOpen(true)
+                }}
+              >
+                <Trash2 className="size-4" aria-hidden />
+                {t('lists.delete')}
+              </Button>
+            ) : null
+          }
+        />
       </div>
 
       <section

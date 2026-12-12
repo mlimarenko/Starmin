@@ -547,6 +547,28 @@ describe('personal mail folder hierarchy', () => {
     { id: 'child', name: 'Project', parent_id: 'parent', unread: 3 },
   ]
 
+  it('finds a nested folder through a collapsed branch without changing the selected folder', async () => {
+    api.folders.mockResolvedValue(hierarchy)
+    await coldLoad()
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="personalMail.collapseFolder"]')!
+        .click(),
+    )
+    await typeInput('input[aria-label="personalMail.searchFolders"]', 'project')
+    expect(desktopFolders(container, 'Work')).toHaveLength(1)
+    expect(desktopFolders(container, 'Project')).toHaveLength(1)
+    expect(desktopFolders(container, 'personalMail.folders.inbox')).toHaveLength(0)
+    expect(api.messages).toHaveBeenLastCalledWith({
+      folder: 'inbox',
+      q: undefined,
+      page: 0,
+      per_page: 25,
+    })
+    await typeInput('input[aria-label="personalMail.searchFolders"]', '')
+    expect(desktopFolders(container, 'Project')).toHaveLength(0)
+  })
+
   it('nests a native child under its parent and queries the child id when selected', async () => {
     api.folders.mockResolvedValue(hierarchy)
     await coldLoad()
@@ -571,7 +593,7 @@ describe('personal mail folder hierarchy', () => {
     expect(desktopFolders(container, 'Project')[0].getAttribute('aria-current')).toBe('page')
   })
 
-  it('collapses and expands a labeled branch and reopens the chosen anchor', async () => {
+  it('collapses and expands a labeled branch', async () => {
     api.folders.mockResolvedValue(hierarchy)
     await coldLoad()
     const collapse = container.querySelector<HTMLButtonElement>(
@@ -585,17 +607,57 @@ describe('personal mail folder hierarchy', () => {
         .querySelector('button[aria-label="personalMail.expandFolder"]')!
         .getAttribute('aria-expanded'),
     ).toBe('false')
-    // A default that names the hidden child reopens its ancestor branch.
-    api.preferences.default_folder = 'child'
-    await renderPage()
-    await settle()
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="personalMail.expandFolder"]')!
+        .click(),
+    )
     expect(desktopFolders(container, 'Project')).toHaveLength(1)
-    expect(api.messages).toHaveBeenLastCalledWith({
-      folder: 'child',
-      q: undefined,
-      page: 0,
-      per_page: 25,
+  })
+
+  it('moves through the folder tree with roving focus and selects the focused child', async () => {
+    api.folders.mockResolvedValue(hierarchy)
+    await coldLoad()
+    const tree = container.querySelector<HTMLElement>('[role="tree"]')!
+    const row = (id: string) => tree.querySelector<HTMLButtonElement>(`[data-folder-id="${id}"]`)!
+    const key = async (value: string) =>
+      act(async () =>
+        (document.activeElement as HTMLElement).dispatchEvent(
+          new KeyboardEvent('keydown', { key: value, bubbles: true }),
+        ),
+      )
+    expect(tree.querySelectorAll('[role="treeitem"][tabindex="0"]')).toHaveLength(1)
+    await act(async () => row('inbox').focus())
+    await key('ArrowDown')
+    expect(document.activeElement).toBe(row('parent'))
+    await key('ArrowRight')
+    expect(document.activeElement).toBe(row('child'))
+    expect(row('child').getAttribute('aria-level')).toBe('2')
+    await key(' ')
+    expect(row('child').getAttribute('aria-selected')).toBe('true')
+    await key('ArrowLeft')
+    expect(document.activeElement).toBe(row('parent'))
+    await key('ArrowLeft')
+    expect(tree.querySelector('[data-folder-id="child"]')).toBeNull()
+    expect(row('parent').getAttribute('aria-expanded')).toBe('false')
+    await key('ArrowRight')
+    expect(row('parent').getAttribute('aria-expanded')).toBe('true')
+    await key('End')
+    expect(document.activeElement).toBe(row('child'))
+    await key('Home')
+    expect(document.activeElement).toBe(row('inbox'))
+  })
+
+  it('returns focus to the selected folder after closing the folder dialog', async () => {
+    api.folders.mockResolvedValue(hierarchy)
+    await coldLoad()
+    await act(async () => desktopFolders(container, 'Project')[0].click())
+    await click('personalMail.createFolder')
+    await click('common.close')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30)
     })
+    expect(document.activeElement?.getAttribute('data-folder-id')).toBe('child')
   })
 
   it('keeps a newer folder choice when a pending deletion completes', async () => {

@@ -13,6 +13,7 @@ import {
   useLists,
 } from '@/api/queries'
 import { ErrorState, LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { MobileList, MobileListEmpty } from '@/components/table/mobile-list'
 import { MailboxBulkActions } from '@/components/mailbox-bulk-actions'
 import type { DeleteSelectedState, ListOption } from '@/components/mailbox-bulk-actions'
@@ -34,6 +35,7 @@ import { TableScroll } from '@/components/table-scroll'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
+import { useDialogReturnFocus } from '@/components/ui/dialog'
 import { Table, TableCell, TableHeader, TableRow } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n/provider'
@@ -110,6 +112,7 @@ function MailboxesTable({
   const { t } = useI18n()
   const [addResult, setAddResult] = useState<AddAccountsToListResult | null>(null)
   const [cleanupTarget, setCleanupTarget] = useState<AccountSummary | null>(null)
+  const returnFocus = useDialogReturnFocus()
 
   const items = data?.items ?? []
   const pending = bulk.isPending || addToList.isPending || deleteSelected.pending
@@ -239,7 +242,10 @@ function MailboxesTable({
                   size="icon-sm"
                   className="shrink-0"
                   aria-label={t('cleanup.title')}
-                  onClick={() => setCleanupTarget(account)}
+                  onClick={(event) => {
+                    returnFocus.capture(event.currentTarget)
+                    setCleanupTarget(account)
+                  }}
                 >
                   <Eraser className="size-4" aria-hidden />
                 </Button>
@@ -315,7 +321,10 @@ function MailboxesTable({
                       size="icon-sm"
                       className="xl:hidden"
                       aria-label={t('cleanup.title')}
-                      onClick={() => setCleanupTarget(account)}
+                      onClick={(event) => {
+                        returnFocus.capture(event.currentTarget)
+                        setCleanupTarget(account)
+                      }}
                     >
                       <Eraser className="size-4" aria-hidden />
                     </Button>
@@ -323,7 +332,10 @@ function MailboxesTable({
                       variant="outline"
                       size="sm"
                       className="hidden xl:inline-flex"
-                      onClick={() => setCleanupTarget(account)}
+                      onClick={(event) => {
+                        returnFocus.capture(event.currentTarget)
+                        setCleanupTarget(account)
+                      }}
                     >
                       {t('cleanup.title')}
                     </Button>
@@ -339,7 +351,11 @@ function MailboxesTable({
           accountId={cleanupTarget.id}
           email={cleanupTarget.email}
           open
-          onClose={() => setCleanupTarget(null)}
+          onClose={() => {
+            returnFocus.close()
+            setCleanupTarget(null)
+          }}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         />
       ) : null}
       {data ? (
@@ -375,6 +391,7 @@ function MailboxesPage() {
   }
   const lists = useLists({ page: 0, per_page: 500 })
   const [createOpen, setCreateOpen] = useState(false)
+  const returnFocus = useDialogReturnFocus()
 
   const listOptions: ListOption[] = (lists.data?.items ?? []).map((list) => ({
     id: list.id,
@@ -407,7 +424,12 @@ function MailboxesPage() {
         className: 'hidden sm:table-cell',
       },
       { id: 'aliases', header: t('mailboxes.aliases'), className: 'hidden 2xl:table-cell' },
-      { id: 'domain', header: t('mailboxes.domain'), className: 'hidden 2xl:table-cell' },
+      {
+        id: 'domain',
+        header: t('mailboxes.domain'),
+        className: 'hidden 2xl:table-cell',
+        toolbarFilter: true,
+      },
       {
         id: 'locked',
         header: t('mailboxes.locked'),
@@ -420,15 +442,23 @@ function MailboxesPage() {
   )
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold tracking-tight">{t('mailboxes.title')}</h1>
-        {me.data?.can_manage ? (
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus className="size-4" aria-hidden />
-            {t('mailboxes.new')}
-          </Button>
-        ) : null}
-      </div>
+      <PageHeader
+        title={t('mailboxes.title')}
+        actions={
+          me.data?.can_manage ? (
+            <Button
+              size="sm"
+              onClick={(event) => {
+                returnFocus.capture(event.currentTarget)
+                setCreateOpen(true)
+              }}
+            >
+              <Plus className="size-4" aria-hidden />
+              {t('mailboxes.new')}
+            </Button>
+          ) : null
+        }
+      />
 
       <TableToolbar controls={controls} />
 
@@ -455,7 +485,15 @@ function MailboxesPage() {
         }
       />
 
-      {createOpen ? <MailboxCreateDialog onClose={() => setCreateOpen(false)} /> : null}
+      {createOpen ? (
+        <MailboxCreateDialog
+          onClose={() => {
+            returnFocus.close()
+            setCreateOpen(false)
+          }}
+          onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+        />
+      ) : null}
     </div>
   )
 }

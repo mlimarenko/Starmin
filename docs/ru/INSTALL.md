@@ -13,7 +13,7 @@
 
    ```sh
    mkdir starmin && cd starmin &&
-   curl -fsSL https://github.com/mlimarenko/starmin/archive/refs/tags/v0.0.1.tar.gz -o release.tar.gz &&
+   curl -fsSL https://github.com/mlimarenko/starmin/archive/refs/tags/v0.0.2.tar.gz -o release.tar.gz &&
    tar -xzf release.tar.gz --strip-components=1 && bash install.sh
    ```
 

@@ -15,6 +15,7 @@ import { ServerTls } from '@/components/server-tls'
 import { ServerCluster } from '@/components/server-cluster'
 import { TabSelect } from '@/components/tab-select'
 import { LoadingState } from '@/components/data-state'
+import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import {
@@ -24,7 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@piping-space/ui'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -94,10 +95,7 @@ function ServerPage() {
   }
   return (
     <div className="flex h-full min-w-0 flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-lg font-semibold tracking-tight">{t('server.title')}</h1>
-        <p className="text-sm text-muted-foreground">{t('server.subtitle')}</p>
-      </div>
+      <PageHeader title={t('server.title')} description={t('server.subtitle')} />
       <Tabs
         value={tab}
         onValueChange={(value) => {
