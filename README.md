@@ -48,18 +48,16 @@ You need Linux, Docker Engine with Compose v2 or later, and a Stalwart server
 reachable over HTTPS. Give Starmin a dedicated Stalwart service account with
 the admin role and the `impersonate` permission.
 
-Download and unpack the release, then run the installer:
+Run this in a terminal from the directory where you want to create `starmin/`:
 
 ```sh
-mkdir starmin && cd starmin &&
-curl -fsSL https://github.com/mlimarenko/starmin/archive/refs/tags/v0.0.3.tar.gz -o release.tar.gz &&
-tar -xzf release.tar.gz --strip-components=1 && bash install.sh
+curl -fsSL https://raw.githubusercontent.com/mlimarenko/starmin/v0.0.4/install.sh | bash
 ```
 
 Enter the Stalwart URL, service login and password, then choose a local admin
 password. The installer starts Starmin, PostgreSQL and the bundled Nginx. Sign
 in as `admin` at <http://localhost:8080/admin/>. Back up `.env`, `secrets/` and
-the database together.
+the database together. Run `cd starmin` before using `docker compose` commands.
 
 ## Addresses and sign-in
 

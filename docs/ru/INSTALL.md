@@ -9,15 +9,16 @@
 
 ## Установка
 
-1. Скачайте и распакуйте релиз, затем запустите установщик:
+1. Откройте терминал в каталоге, где нужно создать папку `starmin/`.
+   Для установки нужны Bash, curl и GNU tar:
 
    ```sh
-   mkdir starmin && cd starmin &&
-   curl -fsSL https://github.com/mlimarenko/starmin/archive/refs/tags/v0.0.3.tar.gz -o release.tar.gz &&
-   tar -xzf release.tar.gz --strip-components=1 && bash install.sh
+   curl -fsSL https://raw.githubusercontent.com/mlimarenko/starmin/v0.0.4/install.sh | bash
    ```
 
-   Страница релизов и заметки к ним: [Releases](https://github.com/mlimarenko/starmin/releases).
+   Установщик сам скачает и распакует релиз. Дальнейшие команды Docker Compose
+   выполняйте из `starmin/`. Если вы уже распаковали [архив релиза](https://github.com/mlimarenko/starmin/releases),
+   запустите в нём `bash install.sh` вместо команды выше.
 
 2. Ответьте на вопросы установщика:
    - адрес существующего Stalwart;

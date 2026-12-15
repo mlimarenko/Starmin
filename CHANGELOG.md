@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.4
+
+- Install Starmin with one curl command. The installer downloads the matching
+  release into `starmin/` and starts the Docker Compose services.
+
 ## 0.0.3
 
 - Compose now serves webmail at `/` and administration at `/admin/` through

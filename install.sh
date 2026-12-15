@@ -1,13 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-cd -- "$(dirname -- "$0")"
 
 die() {
   printf 'Starmin: %s\n' "$*" >&2
   exit 1
 }
 
+if [[ -z ${BASH_SOURCE[0]:-} ]]; then
+  version='0.0.4'
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Use install.sh from a published release.'
+  [[ ! -L starmin ]] || die 'Refusing to install into a symbolic link.'
+  if [[ -f starmin/.env && -f starmin/compose.yaml ]]; then
+    echo 'Keeping the existing installation. To start: cd starmin && docker compose up -d'
+    exit 0
+  fi
+  [[ ! -e starmin ]] || die 'The starmin path already exists. Choose another parent directory.'
+  exec 0</dev/tty || die 'Run this command in an interactive terminal.'
+  docker compose version >/dev/null || die 'Docker with Compose v2 is required.'
+  stage=$(mktemp -d .starmin.XXXXXXXX)
+  trap 'rm -rf -- "$stage"' EXIT
+  curl -fsSL "https://github.com/mlimarenko/starmin/archive/refs/tags/v${version}.tar.gz" |
+    tar -xz --strip-components=1 -C "$stage"
+  [[ -f $stage/install.sh ]] || die 'Incomplete release archive.'
+  mv -Tn -- "$stage" starmin
+  [[ ! -d $stage ]] || die 'The starmin directory appeared during download.'
+  trap - EXIT
+  echo "Installing Starmin $version in $PWD/starmin"
+  echo 'If you cancel before saving settings, resume with: cd starmin && bash install.sh'
+  exec bash starmin/install.sh
+fi
+
+cd -- "$(dirname -- "$0")"
 if [[ -e .env || -L .env ]]; then
   echo 'Keeping the existing .env, secrets and database. To start: docker compose up -d'
   exit 0

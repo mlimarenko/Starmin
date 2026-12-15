@@ -10,13 +10,16 @@ You need Linux, Docker Engine with Compose v2 or later and a Stalwart server
 reachable over HTTPS. Give the service account the admin role and the
 `impersonate` permission. Starmin uses the account for management calls.
 
-Download the release archive from
-[Releases](https://github.com/mlimarenko/starmin/releases), unpack it and run the
-installer from that directory:
+Run this in an interactive terminal with Bash, curl and GNU tar. The installer
+downloads the tagged release into a new `starmin/` directory:
 
 ```sh
-bash install.sh
+curl -fsSL https://raw.githubusercontent.com/mlimarenko/starmin/v0.0.4/install.sh | bash
 ```
+
+Run subsequent Compose commands inside `starmin/`. If you already unpacked the
+[release archive](https://github.com/mlimarenko/starmin/releases), run
+`bash install.sh` there instead.
 
 The installer asks for the Stalwart address, the service account login and
 password, and a password for the local administrator. It creates `.env` from

@@ -14,7 +14,7 @@ services:
       - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
 
   starmin:
-    image: docker.io/pipingspace/starmin:0.0.3
+    image: docker.io/pipingspace/starmin:0.0.4
     restart: unless-stopped
     depends_on:
       postgres:
