@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn server_capabilities_deny_every_non_admin_role() {
+    async fn server_reads_require_view_server_and_writes_stay_admin_only() {
         let Some(db) = database().await else {
             return;
         };
@@ -497,6 +497,82 @@ mod tests {
                     StatusCode::FORBIDDEN
                 );
             }
+        }
+        let (_, cookie, csrf) = owner(&state, Role::Auditor.as_str(), Role::Auditor).await;
+        for path in [
+            "/api/v1/server/settings",
+            "/api/v1/server/logs",
+            "/api/v1/server/blocked-ips",
+        ] {
+            assert_ne!(
+                wire(
+                    &state,
+                    Method::GET,
+                    path,
+                    &[("cookie", &cookie), ("content-type", "application/json")],
+                    json!(null)
+                )
+                .await
+                .0,
+                StatusCode::FORBIDDEN,
+                "{path}"
+            );
+        }
+        for (method, path, body) in [
+            (
+                Method::POST,
+                "/api/v1/server/blocked-ips/b/unblock",
+                json!({}),
+            ),
+            (
+                Method::PATCH,
+                "/api/v1/server/settings",
+                json!({"section":"http","changes":{"rateLimitAnonymous":null}}),
+            ),
+            (
+                Method::POST,
+                "/api/v1/server/actions",
+                json!({"action":"reload-settings","confirm":true}),
+            ),
+            (
+                Method::POST,
+                "/api/v1/server/diagnostics",
+                json!({"fixture":"spam-basic","confirm":true}),
+            ),
+        ] {
+            assert_eq!(
+                wire(
+                    &state,
+                    method,
+                    path,
+                    &[
+                        ("cookie", &cookie),
+                        ("x-csrf-token", &csrf),
+                        ("content-type", "application/json")
+                    ],
+                    body
+                )
+                .await
+                .0,
+                StatusCode::FORBIDDEN,
+                "{path}"
+            );
+        }
+        assert_ne!(
+            mint(&state, &cookie, &csrf, vec![Capability::ViewServer])
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        for capability in [
+            Capability::ManageServer,
+            Capability::RunServerActions,
+            Capability::RunDiagnostics,
+        ] {
+            assert_eq!(
+                mint(&state, &cookie, &csrf, vec![capability]).await.0,
+                StatusCode::FORBIDDEN
+            );
         }
     }
 

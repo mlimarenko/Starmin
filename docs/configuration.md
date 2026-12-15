@@ -14,9 +14,9 @@ restart does not recreate the container with a new `.env`.
 
 | Key | Meaning |
 | --- | --- |
-| `server.admin.bind`, `server.user.bind` | Independent listeners, default ports 8080 and 8081 |
+| `server.admin.bind`, `server.user.bind` | Independent internal listeners, default ports 8080 and 8081; both serve from `/` |
 | `server.admin.public_origin`, `server.user.public_origin` | External origins for callbacks and host checks |
-| `server.admin_base_path`, `server.user_base_path` | Public path prefixes for each UI and API; see [paths](deployment.md#where-to-open-starmin) |
+| `server.admin_base_path`, `server.user_base_path` | External path prefixes for each UI and API; the proxy removes the prefix before forwarding; see [paths](deployment.md#where-to-open-starmin) |
 | `server.admin.static_dir`, `server.user.static_dir` | Separate SPA output roots; empty disables that surface's static serving |
 | `server.admin.trusted_proxies`, `server.user.trusted_proxies` | Exact reverse proxies whose client-address header is trusted by that surface |
 | `user.upstream.base_url`, `user.upstream.connect_to` | Verified HTTPS native JMAP origin and optional connection override, without service credentials; the override does not bypass TLS hostname checks |

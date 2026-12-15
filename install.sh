@@ -13,7 +13,7 @@ if [[ -e .env || -L .env ]]; then
   exit 0
 fi
 [[ ! -e secrets && ! -L secrets ]] || die 'Restore the matching .env for the existing secrets directory.'
-[[ -f compose.yaml && -f .env.example ]] || die 'Unpack the complete release archive first.'
+[[ -f compose.yaml && -f .env.example && -f deploy/nginx.conf ]] || die 'Unpack the complete release archive first.'
 docker compose version >/dev/null || die 'Docker with Compose v2 is required.'
 project=${COMPOSE_PROJECT_NAME:-starmin}
 volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
@@ -58,5 +58,5 @@ sed -e "s|^STARMIN__STALWART__BASE_URL=.*|STARMIN__STALWART__BASE_URL=$origin|" 
     -e "s|^STARMIN_UID=.*|STARMIN_UID=$uid|" .env.example >.env
 
 docker compose up -d --wait --wait-timeout 120
-echo 'Sign in as admin at http://localhost:8080/'
-echo 'For personal webmail, configure Stalwart OAuth in .env. See docs/webmail.md.'
+echo 'Sign in as admin at http://localhost:8080/admin/'
+echo 'For webmail at http://localhost:8080/, configure Stalwart OAuth in .env. See docs/webmail.md.'

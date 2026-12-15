@@ -897,6 +897,7 @@
       "operator": "Operator",
       "observer": "Observer",
       "mail-support": "Mail support",
+      "auditor": "Auditor",
       "server-admin": "Server administrator"
     }
   },
@@ -923,6 +924,7 @@
       "observer": "Read dashboard, directory, delivery queue and policies. No changes or mail contents.",
       "operator": "Manage mailboxes, lists, queue, mailbox delivery rules and mail cleanup. No mail contents, server policy changes or panel administration.",
       "mail-support": "Read dashboard, directory and mailbox contents. No changes.",
+      "auditor": "Read dashboard, directory, mailbox contents and native server settings. No changes.",
       "server-admin": "Edit global spam policy and read dashboard, directory, queue and policies. No mailbox management, mail contents or panel administration.",
       "admin": "All capabilities, including mail contents, appearance and portal user access."
     }

@@ -49,7 +49,7 @@ pub(crate) struct ServerSettings {
     pub(crate) user: SurfaceSettings,
     #[serde(default)]
     pub(crate) admin_base_path: BasePath,
-    #[serde(default = "BasePath::mailbox")]
+    #[serde(default)]
     pub(crate) user_base_path: BasePath,
 }
 
@@ -91,10 +91,6 @@ impl TryFrom<String> for BasePath {
 }
 
 impl BasePath {
-    fn mailbox() -> Self {
-        Self("/mailbox".into())
-    }
-
     pub(crate) fn prefix(&self) -> &str {
         self.0.trim_end_matches('/')
     }
@@ -494,7 +490,7 @@ mod tests {
     fn independent_mounts_use_their_own_origins_and_callback_paths() {
         let server = defaults().server;
         assert_eq!(server.admin_base_path.path("/login"), "/login");
-        assert_eq!(server.user_base_path.path("/sign-in"), "/mailbox/sign-in");
+        assert_eq!(server.user_base_path.path("/sign-in"), "/sign-in");
         for (admin, user) in [("/", "/"), ("/tools/admin", "/tools/inbox")] {
             let server = from_env([
                 env("STARMIN__SERVER__ADMIN_BASE_PATH", admin),

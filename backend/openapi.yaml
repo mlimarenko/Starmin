@@ -5,7 +5,7 @@ info:
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
-  version: 0.0.2
+  version: 0.0.3
 paths:
   /api/v1/accounts:
     get:
@@ -6942,6 +6942,7 @@ components:
       - observer
       - operator
       - mail-support
+      - auditor
       - server-admin
       - admin
     RoleDefinition:

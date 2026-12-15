@@ -4,13 +4,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{MatchedPath, OriginalUri, Request, State};
+use axum::extract::{MatchedPath, Request, State};
 use axum::http::{
     HeaderValue, StatusCode,
     header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, HOST, ORIGIN, X_CONTENT_TYPE_OPTIONS},
 };
 use axum::middleware::{self, Next};
-use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -167,7 +167,7 @@ pub(crate) fn user_router(state: Arc<UserState>) -> Router {
     .with_state(state)
 }
 
-/// The UI and its API share a prefix, but each router retains its own state type.
+/// The proxy strips the public prefix; each listener routes from its root.
 fn mount<S: Clone + Send + Sync + 'static>(
     mut app: Router<S>,
     settings: &SurfaceSettings,
@@ -182,26 +182,8 @@ fn mount<S: Clone + Send + Sync + 'static>(
     {
         app = app.fallback_service(static_ui(dir, base, surface));
     }
-    let app = if base.prefix().is_empty() {
-        app
-    } else {
-        let entry = base.path("/");
-        let canonical = entry.clone();
-        Router::new()
-            .route(
-                base.prefix(),
-                get(move |OriginalUri(uri): OriginalUri| async move {
-                    let location = match uri.query() {
-                        Some(query) => format!("{canonical}?{query}"),
-                        None => canonical,
-                    };
-                    Redirect::permanent(&location)
-                }),
-            )
-            .nest(&entry, app)
-    };
     let (span, delegated_api_path) = match surface {
-        Surface::Admin => ("http_request", Some(base.path("/api/v1/"))),
+        Surface::Admin => ("http_request", Some("/api/v1/".to_owned())),
         Surface::User => ("user_http_request", None),
     };
     app.layer(middleware::from_fn_with_state(
@@ -747,7 +729,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn admin_can_only_be_reached_at_the_configured_mount() {
+    async fn admin_routes_are_rooted_with_public_prefix() {
         let fixture = Fixture::new();
         let app = fixture.mounted_app(true, "/admin");
         let request = |path: &str, host: &str, origin: Option<&str>, method: Method| {
@@ -761,24 +743,7 @@ mod tests {
             app.clone().oneshot(request.body(Body::empty()).unwrap())
         };
         let host = "localhost:8080";
-        for path in [
-            "/",
-            "/api/v1/auth/config",
-            "/assets/app-current.js",
-            "/admin-extra/",
-        ] {
-            let response = request(path, host, None, Method::GET).await.unwrap();
-            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
-        }
-        let entry = request("/admin?one=1", host, None, Method::GET)
-            .await
-            .unwrap();
-        assert_eq!(entry.status(), StatusCode::PERMANENT_REDIRECT);
-        assert_eq!(
-            entry.headers()[axum::http::header::LOCATION],
-            "/admin/?one=1"
-        );
-        let page = request("/admin/mailboxes/example", host, None, Method::GET)
+        let page = request("/mailboxes/example", host, None, Method::GET)
             .await
             .unwrap();
         assert_eq!(page.status(), StatusCode::OK);
@@ -790,11 +755,11 @@ mod tests {
         );
 
         for (path, status) in [
-            ("/admin/assets/app-current.js", StatusCode::OK),
-            ("/admin/assets/missing.js", StatusCode::NOT_FOUND),
-            ("/admin/api/v1/auth/config", StatusCode::OK),
-            ("/admin/api/v1/nonexistent", StatusCode::NOT_FOUND),
-            ("/admin/api/v1/docs/", StatusCode::OK),
+            ("/assets/app-current.js", StatusCode::OK),
+            ("/assets/missing.js", StatusCode::NOT_FOUND),
+            ("/api/v1/auth/config", StatusCode::OK),
+            ("/api/v1/nonexistent", StatusCode::NOT_FOUND),
+            ("/api/v1/docs/", StatusCode::OK),
         ] {
             assert_eq!(
                 request(path, host, None, Method::GET)
@@ -805,14 +770,14 @@ mod tests {
                 "{path}"
             );
         }
-        let docs = request("/admin/api/v1/docs", host, None, Method::GET)
+        let docs = request("/api/v1/docs", host, None, Method::GET)
             .await
             .unwrap();
         assert_eq!(
             docs.headers()[axum::http::header::LOCATION],
             "/admin/api/v1/docs/"
         );
-        let spec = request("/admin/api/v1/openapi.json", host, None, Method::GET)
+        let spec = request("/api/v1/openapi.json", host, None, Method::GET)
             .await
             .unwrap();
         let spec: serde_json::Value =
@@ -823,12 +788,12 @@ mod tests {
             ("account.example.org", None),
             (host, Some("https://account.example.org")),
         ] {
-            let response = request("/admin/api/v1/auth/config", host, origin, Method::GET)
+            let response = request("/api/v1/auth/config", host, origin, Method::GET)
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::FORBIDDEN);
         }
-        let mutation = request("/admin/api/v1/auth/logout", host, None, Method::POST)
+        let mutation = request("/api/v1/auth/logout", host, None, Method::POST)
             .await
             .unwrap();
         assert_eq!(mutation.status(), StatusCode::FORBIDDEN);
@@ -894,42 +859,27 @@ mod tests {
                     .unwrap(),
             )
         };
-        let entry = get("/apps/inbox?view=mail").await.unwrap();
-        assert_eq!(entry.status(), StatusCode::PERMANENT_REDIRECT);
-        assert_eq!(
-            entry.headers()[axum::http::header::LOCATION],
-            "/apps/inbox/?view=mail"
-        );
-        for path in [
-            "/apps/inbox/",
-            "/apps/inbox/sign-in",
-            "/apps/inbox/contacts",
-        ] {
+        for path in ["/", "/sign-in", "/contacts"] {
             let response = get(path).await.unwrap();
             assert_eq!(response.status(), StatusCode::OK, "{path}");
             let html = to_bytes(response.into_body(), 1024).await.unwrap();
             assert_eq!(html, INDEX.replace("href=\"/\"", "href=\"/apps/inbox/\""));
         }
         for (path, status) in [
-            ("/apps/inbox/assets/app-current.js", StatusCode::OK),
-            ("/apps/inbox/favicon.svg", StatusCode::OK),
-            ("/apps/inbox/api/v1/auth/config", StatusCode::OK),
-            ("/apps/inbox/api/v1/auth/me", StatusCode::UNAUTHORIZED),
-            ("/apps/inbox/api/v1/accounts", StatusCode::NOT_FOUND),
-            ("/apps/inbox/assets/missing.js", StatusCode::NOT_FOUND),
-            ("/apps/inbox/login", StatusCode::NOT_FOUND),
-            ("/apps/inbox/queue", StatusCode::NOT_FOUND),
+            ("/assets/app-current.js", StatusCode::OK),
+            ("/favicon.svg", StatusCode::OK),
+            ("/api/v1/auth/config", StatusCode::OK),
+            ("/api/v1/auth/me", StatusCode::UNAUTHORIZED),
+            ("/api/v1/accounts", StatusCode::NOT_FOUND),
+            ("/assets/missing.js", StatusCode::NOT_FOUND),
+            ("/login", StatusCode::NOT_FOUND),
+            ("/queue", StatusCode::NOT_FOUND),
             ("/apps/inbox-extra/", StatusCode::NOT_FOUND),
-            ("/", StatusCode::NOT_FOUND),
-            ("/assets/app-current.js", StatusCode::NOT_FOUND),
-            ("/api/v1/auth/config", StatusCode::NOT_FOUND),
-            ("/sign-in", StatusCode::NOT_FOUND),
+            ("/apps/inbox/sign-in", StatusCode::NOT_FOUND),
         ] {
             assert_eq!(get(path).await.unwrap().status(), status, "{path}");
         }
-        let callback = get("/apps/inbox/api/v1/auth/sso/callback?error=denied")
-            .await
-            .unwrap();
+        let callback = get("/api/v1/auth/sso/callback?error=denied").await.unwrap();
         assert_eq!(callback.status(), StatusCode::SEE_OTHER);
         assert_eq!(
             callback.headers()[axum::http::header::LOCATION],
@@ -950,11 +900,10 @@ mod tests {
         let personal = user_fixture_on(&personal_root.0, ORIGIN_URL, "/");
 
         for (router, path, cookie, status) in [
-            (&admin, "/", "", StatusCode::NOT_FOUND),
-            (&admin, "/starmin/", "", StatusCode::OK),
+            (&admin, "/", "", StatusCode::OK),
             (
                 &admin,
-                "/starmin/api/v1/auth/me",
+                "/api/v1/auth/me",
                 "__Host-starmin_mail_session=personal",
                 StatusCode::UNAUTHORIZED,
             ),
@@ -996,7 +945,7 @@ mod tests {
             assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
             if status == StatusCode::OK {
                 let body = to_bytes(response.into_body(), 1024).await.unwrap();
-                if path == "/" {
+                if std::ptr::eq(router, &personal) {
                     assert_eq!(body, personal_html);
                 } else {
                     assert!(
@@ -1084,7 +1033,7 @@ mod tests {
     #[tokio::test]
     async fn only_admin_delegation_may_omit_the_browser_origin() {
         let fixture = Fixture::new();
-        let admin = fixture.app(false);
+        let admin = fixture.mounted_app(false, "/admin");
         for path in ["/api/v1/mcp", "/api/v1/accounts", "/api/v1/auth/logout"] {
             let response = admin
                 .clone()

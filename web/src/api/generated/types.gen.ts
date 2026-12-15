@@ -1457,7 +1457,7 @@ export type RetentionSettings = {
 /**
  * One application-owned grant per persistent identity. SSO groups only admit sign-in.
  */
-export type Role = 'observer' | 'operator' | 'mail-support' | 'server-admin' | 'admin';
+export type Role = 'observer' | 'operator' | 'mail-support' | 'auditor' | 'server-admin' | 'admin';
 
 export type RoleDefinition = {
     capabilities: Array<Capability>;

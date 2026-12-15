@@ -38,6 +38,7 @@ get `observer`. Administrators assign one persistent application role in
 | `observer` | read dashboard, directory, queue and policies; no changes or mail contents |
 | `operator` | manage mailboxes, lists, queue, mailbox delivery rules and metadata-only mail cleanup; no mail contents or server policy writes |
 | `mail-support` | read dashboard, directory and mailbox contents; no changes |
+| `auditor` | read dashboard, directory, mailbox contents and native server settings; no changes |
 | `server-admin` | edit global spam policy; read dashboard, directory, queue and policies; no mailbox management or mail contents |
 | `admin` | everything, including operator access and appearance |
 

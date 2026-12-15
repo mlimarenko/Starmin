@@ -40,6 +40,7 @@ pub(crate) enum Role {
     Observer,
     Operator,
     MailSupport,
+    Auditor,
     ServerAdmin,
     Admin,
 }
@@ -116,6 +117,15 @@ const ROLE_CAPABILITIES: &[(Role, &[Capability])] = &[
         ],
     ),
     (
+        Role::Auditor,
+        &[
+            Capability::ViewDirectory,
+            Capability::ReadMail,
+            Capability::ViewMetrics,
+            Capability::ViewServer,
+        ],
+    ),
+    (
         Role::ServerAdmin,
         &[
             Capability::ViewDirectory,
@@ -171,6 +181,7 @@ impl Role {
             Role::Operator => "operator",
             Role::Observer => "observer",
             Role::MailSupport => "mail-support",
+            Role::Auditor => "auditor",
             Role::ServerAdmin => "server-admin",
         }
     }
@@ -507,16 +518,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_five_roles_have_exact_capabilities() {
+    fn all_roles_have_exact_capabilities() {
         use Capability::{
-            ManageBranding, ManageDirectory, ManageMail, ManageQueue, ManageRules, ManageSpam,
-            ManageUsers, ReadMail, ViewAudit, ViewDirectory, ViewMetrics, ViewQueue, ViewRules,
-            ViewSpam,
+            ManageBranding, ManageDirectory, ManageMail, ManageQueue, ManageRules, ManageServer,
+            ManageSpam, ManageUsers, ReadMail, RunDiagnostics, RunServerActions, ViewAudit,
+            ViewDirectory, ViewMetrics, ViewQueue, ViewRules, ViewServer, ViewSpam,
         };
         let capabilities = [
             ViewDirectory,
             ManageDirectory,
             ReadMail,
+            ManageMail,
             ViewAudit,
             ViewMetrics,
             ViewSpam,
@@ -527,38 +539,48 @@ mod tests {
             ViewRules,
             ManageRules,
             ManageUsers,
-            ManageMail,
+            ViewServer,
+            ManageServer,
+            RunServerActions,
+            RunDiagnostics,
         ];
         let expected = [
             (
                 Role::Observer,
                 [
-                    true, false, false, false, true, true, false, false, true, false, true, false,
-                    false, false,
+                    true, false, false, false, false, true, true, false, false, true, false, true,
+                    false, false, false, false, false, false,
                 ],
             ),
             (
                 Role::Operator,
                 [
-                    true, true, false, false, true, true, false, false, true, true, true, true,
-                    false, true,
+                    true, true, false, true, false, true, true, false, false, true, true, true,
+                    true, false, false, false, false, false,
                 ],
             ),
             (
                 Role::MailSupport,
                 [
-                    true, false, true, false, true, false, false, false, false, false, false,
-                    false, false, false,
+                    true, false, true, false, false, true, false, false, false, false, false,
+                    false, false, false, false, false, false, false,
+                ],
+            ),
+            (
+                Role::Auditor,
+                [
+                    true, false, true, false, false, true, false, false, false, false, false,
+                    false, false, false, true, false, false, false,
                 ],
             ),
             (
                 Role::ServerAdmin,
                 [
-                    true, false, false, false, true, true, true, false, true, false, true, false,
-                    false, false,
+                    true, false, false, false, false, true, true, true, false, true, false, true,
+                    false, false, false, false, false, false,
                 ],
             ),
-            (Role::Admin, [true; 14]),
+            (Role::Admin, [true; 18]),
         ];
         for (role, grants) in expected {
             for (cap, allowed) in capabilities.into_iter().zip(grants) {

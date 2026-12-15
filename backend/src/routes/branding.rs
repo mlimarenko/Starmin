@@ -650,6 +650,7 @@ mod tests {
             Role::Observer,
             Role::Operator,
             Role::MailSupport,
+            Role::Auditor,
             Role::ServerAdmin,
         ] {
             assert_eq!(

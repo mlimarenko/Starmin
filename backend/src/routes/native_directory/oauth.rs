@@ -460,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn oauth_client_access_is_limited_to_full_server_administrators() {
+    fn oauth_client_access_requires_view_server() {
         for role in [
             Role::Observer,
             Role::Operator,
@@ -469,6 +469,7 @@ mod tests {
         ] {
             assert!(require_read(&operator(role)).is_err(), "{role:?}");
         }
+        assert!(require_read(&operator(Role::Auditor)).is_ok());
         assert!(require_read(&operator(Role::Admin)).is_ok());
     }
 

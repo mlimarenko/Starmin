@@ -1694,6 +1694,7 @@ mod tests {
             crate::auth::Role::Observer,
             crate::auth::Role::Operator,
             crate::auth::Role::MailSupport,
+            crate::auth::Role::Auditor,
             crate::auth::Role::ServerAdmin,
         ] {
             let app = router().with_state(route_state());
@@ -1742,6 +1743,7 @@ mod tests {
             crate::auth::Role::Observer,
             crate::auth::Role::Operator,
             crate::auth::Role::MailSupport,
+            crate::auth::Role::Auditor,
             crate::auth::Role::ServerAdmin,
         ] {
             assert_eq!(

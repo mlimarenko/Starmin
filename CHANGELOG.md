@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.3
+
+- Compose now serves webmail at `/` and administration at `/admin/` through
+  Nginx. Both internal listeners serve `/`. Update existing proxies to strip
+  the public prefix before forwarding requests.
+- Added the read-only `auditor` role for inspecting the directory, mailbox
+  contents, metrics and server settings.
+- Added a webmail and administration demo to the README.
+
 ## 0.0.2
 
 - Updated the administration and webmail interfaces with consistent controls,

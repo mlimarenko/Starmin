@@ -13,7 +13,7 @@
 
 [server]
 admin_base_path = "/"
-user_base_path = "/mailbox"
+user_base_path = "/"
 
 [server.admin]
 bind = "0.0.0.0:8080"
@@ -31,7 +31,7 @@ trusted_proxies = []
 base_url = "https://mail.example.com"
 
 # Unconfigured user authentication fails closed. Register a native public OIDC client
-# with the exact webmail callback (default path: /mailbox/api/v1/auth/sso/callback).
+# with the exact webmail callback (default path: /api/v1/auth/sso/callback).
 # [user.auth]
 # issuer_url = "https://mail.example.com"
 # client_id = "registered-public-client"

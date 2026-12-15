@@ -23,9 +23,12 @@
   <b>English</b> · <a href="./docs/ru/README.md">Русский</a>
 </p>
 
-Starmin connects to an existing Stalwart server through its native API. Operators
-manage the server from the admin panel. Mailbox owners sign in to a separate
-webmail app. Stalwart keeps the directory and messages.
+Mailbox owners use [webmail](./docs/webmail.md) to read messages, manage contacts
+and plan their calendars. Operators manage accounts and delivery in a separate
+[admin panel](./docs/operations.md). Both apps connect to your existing Stalwart
+server, where the directory and messages stay.
+
+![Starmin demo: personal webmail followed by the administration panel](./docs/starmin.gif)
 
 ## What it does
 
@@ -49,25 +52,28 @@ Download and unpack the release, then run the installer:
 
 ```sh
 mkdir starmin && cd starmin &&
-curl -fsSL https://github.com/mlimarenko/starmin/archive/refs/tags/v0.0.2.tar.gz -o release.tar.gz &&
+curl -fsSL https://github.com/mlimarenko/starmin/archive/refs/tags/v0.0.3.tar.gz -o release.tar.gz &&
 tar -xzf release.tar.gz --strip-components=1 && bash install.sh
 ```
 
 Enter the Stalwart URL, service login and password, then choose a local admin
-password. The installer starts Starmin and PostgreSQL. Sign in as `admin` at
-<http://localhost:8080/>. Back up `.env`, `secrets/` and the database together.
+password. The installer starts Starmin, PostgreSQL and the bundled Nginx. Sign
+in as `admin` at <http://localhost:8080/admin/>. Back up `.env`, `secrets/` and
+the database together.
 
 ## Addresses and sign-in
 
-| Surface | Listener | Mount | Public URL |
+| Surface | Listener | Public URL | External path |
 | --- | --- | --- | --- |
-| Administration | `0.0.0.0:8080` | `/` | `http://localhost:8080/` |
-| Personal webmail | `0.0.0.0:8081` | `/mailbox` | `http://localhost:8081/mailbox/` |
+| Administration | `0.0.0.0:8080` | `http://localhost:8080/admin/` | `/admin` |
+| Personal webmail | `0.0.0.0:8081` | `http://localhost:8080/` | `/` |
 
-Compose publishes both ports on loopback only. Webmail sign-in stays disabled
-until you [configure Stalwart OAuth](./docs/deployment.md#install) and an HTTPS
-origin. You can [change either path](./docs/deployment.md#where-to-open-starmin)
-without rebuilding, or serve both apps at `/` on different hosts or ports.
+Compose publishes only the bundled Nginx on `127.0.0.1:8080`. Both Starmin
+listeners serve their application from `/`; the base paths are external mounts
+that Nginx removes before forwarding. Webmail sign-in stays disabled until you
+[configure Stalwart OAuth](./docs/deployment.md#install) and an HTTPS origin.
+You can [change either path](./docs/deployment.md#where-to-open-starmin) without
+rebuilding, or serve both apps at `/` on different host names.
 
 ## Documentation
 

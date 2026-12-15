@@ -10,10 +10,13 @@ Personal handlers receive no service credential or impersonation client.
 
 The personal sign-in page is `sign-in` under the [webmail mount](deployment.md#where-to-open-starmin).
 On a host shared with Stalwart, keep the panel off `/`: its `login` page would conflict
-with native `/login`. For example, set `server.admin_base_path = "/panel"` and
-`server.user_base_path = "/"`. Route `/panel` and `/panel/…` to the admin listener,
-the personal pages, assets and `/api/v1/` to the personal listener, and native `/login`,
-`/auth/`, discovery, JMAP and DAV routes to Stalwart. Preserve the public paths.
+with native `/login`. The Compose default puts the panel at `/admin`, for example. To
+serve the panel at `/panel`, set `server.admin_base_path = "/panel"` and
+`server.user_base_path = "/"`. Route `/panel` and `/panel/…` to the admin listener after
+removing the `/panel` prefix, the personal pages, assets and `/api/v1/` to the personal
+listener, and native `/login`, `/auth/`, discovery, JMAP and DAV routes to Stalwart. Both
+listeners serve their application from `/`; a base path only describes the external path
+and must be stripped before forwarding. Keep the original `Host`.
 Apply the admin network policy before routing the admin prefix. Paths do not
 isolate trusted scripts on the same origin. Do not serve third-party applications or active
 content from messages on that origin. Authenticated requests still use distinct host-bound
@@ -92,7 +95,7 @@ No panel role changes a Stalwart service-account grant.
 | PUT `/spam/settings`; POST `/spam/rules`, `/spam/tags`, `/spam/dnsbl/servers`, `/spam/file-extensions` | `ManageSpam`; browser writes require CSRF; all writes are audited |
 | PATCH and DELETE `/spam/rules/{id}`, `/spam/tags/{id}`, `/spam/dnsbl/servers/{id}`, `/spam/file-extensions/{id}` | `ManageSpam`; browser writes require CSRF; all writes are audited |
 | PATCH `/spam/dnsbl/settings`, `/spam/classifier`, `/spam/pyzor` | `ManageSpam`; browser writes require CSRF; all writes are audited |
-| GET `/server/settings`, `/server/logs`, `/server/cluster`, `/server/blocked-ips` | `ViewServer`; admin only, audited |
+| GET `/server/settings`, `/server/logs`, `/server/cluster`, `/server/blocked-ips` | `ViewServer`; audited |
 | POST `/server/blocked-ips/{id}/unblock` | `ManageServer` and `RunServerActions`; admin only, exact address confirmation, CSRF and audit |
 | PATCH `/server/settings` | `ManageServer`; admin only, one singleton, CSRF and audit |
 | POST `/server/actions` | `RunServerActions`; admin only, explicit confirmation, CSRF and audit |
@@ -130,13 +133,17 @@ does not query live nodes or probe peer reachability.
 
 `server-admin` does not manage mailboxes, lists, queue or mailbox delivery rules and cannot
 read mail or administer appearance/users or native server settings. Native server settings
-use separate admin-only capabilities and must not be confused with mailbox Sieve rules.
+use separate capabilities: `auditor` may read them and only `admin` may change or act on them.
+They must not be confused with mailbox Sieve rules.
 `observer` has only directory, metrics, queue and policy reads. `mail-support` has only
-directory, metrics and audited mail reads. `operator` adds directory, queue and mailbox
-rule management and metadata-only mail cleanup, but cannot read mail or write global spam policy.
-Only `admin` has audit, appearance/user administration and every other capability.
-Audit records can contain mail subjects and change details, so non-administrator roles
-cannot browse them even when allowed to perform particular audited actions.
+directory, metrics and audited mail reads. `auditor` has directory, metrics, audited mail reads
+and native server-setting reads, without queue or policy reads. `operator` adds directory,
+queue and mailbox rule management and metadata-only mail cleanup, but cannot read mail or
+write global spam policy.
+Only `admin` can browse audit records, administer appearance and portal users, and change or
+act on native server settings. Audit records can contain mail subjects and change details,
+so non-administrator roles cannot browse them even when allowed to perform particular audited
+actions.
 
 `GET /users` returns an authenticated administrator-only user list, issuer/subject coordinates
 to distinguish identities with the same login, and a server-generated role catalogue

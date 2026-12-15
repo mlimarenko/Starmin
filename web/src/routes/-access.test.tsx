@@ -63,6 +63,10 @@ const data: Users = {
     },
     { role: 'operator', capabilities: ['view-directory', 'manage-directory'] },
     { role: 'mail-support', capabilities: ['read-mail'] },
+    {
+      role: 'auditor',
+      capabilities: ['view-directory', 'read-mail', 'view-metrics', 'view-server'],
+    },
     { role: 'server-admin', capabilities: ['manage-spam'] },
     { role: 'admin', capabilities: ['manage-users', 'view-audit'] },
   ],
@@ -174,7 +178,7 @@ function button(label: string) {
 }
 
 describe('operator access', () => {
-  it.each<Role>(['observer', 'operator', 'mail-support', 'server-admin'])(
+  it.each<Role>(['observer', 'operator', 'mail-support', 'auditor', 'server-admin'])(
     'does not query users for %s',
     async (role) => {
       api.authMe.mockResolvedValue({ ...me, role, can_manage_users: false })
@@ -301,6 +305,38 @@ describe('operator access', () => {
       ).not.toContain('Read other people')
       await act(async () => button('Save').click())
       expect(api.updateUser).toHaveBeenCalledWith(3, { role: 'operator', disabled: false })
+    } finally {
+      await view.cleanup()
+      Element.prototype.scrollIntoView = scrollIntoView
+    }
+  })
+
+  it('assigns the auditor role and previews its read-only permissions', async () => {
+    const scrollIntoView = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = () => undefined
+    const view = await mount()
+    try {
+      await act(async () => button('Edit access for alice').click())
+      const trigger = document.querySelector<HTMLButtonElement>('#operator-role')!
+      await act(async () =>
+        trigger.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' })),
+      )
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (element) => element.textContent?.trim() === 'Auditor',
+      )
+      expect(option).toBeDefined()
+      await act(async () => {
+        option!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }))
+      })
+      const permissions = document.querySelector(
+        '[aria-labelledby="role-permissions-title"]',
+      )?.textContent
+      expect(permissions).toContain('Read other people')
+      expect(permissions).toContain('Read native server settings')
+      expect(permissions).not.toContain('Change native server settings')
+      expect(permissions).not.toContain('Change panel appearance')
+      await act(async () => button('Save').click())
+      expect(api.updateUser).toHaveBeenCalledWith(3, { role: 'auditor', disabled: false })
     } finally {
       await view.cleanup()
       Element.prototype.scrollIntoView = scrollIntoView

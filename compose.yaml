@@ -1,9 +1,20 @@
-# Run bash install.sh once to create .env and secrets/ and start both services.
+# Run bash install.sh once to create .env and secrets/ and start the stack.
 name: starmin
 
 services:
+  nginx:
+    image: nginx:1.30.9-alpine
+    restart: unless-stopped
+    depends_on:
+      starmin:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
   starmin:
-    image: docker.io/pipingspace/starmin:0.0.2
+    image: docker.io/pipingspace/starmin:0.0.3
     restart: unless-stopped
     depends_on:
       postgres:
@@ -16,9 +27,6 @@ services:
       - stalwart_password
       - admin_password_hash
       - user_token_key
-    ports:
-      - "127.0.0.1:8080:8080"
-      - "127.0.0.1:8081:8081"
 
   postgres:
     image: postgres:18

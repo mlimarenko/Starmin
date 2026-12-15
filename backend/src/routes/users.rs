@@ -279,22 +279,24 @@ mod database_tests {
             .connect_with(options)
             .await
             .unwrap();
-        for migration in [
-            include_str!("../../migrations/0001_init.sql"),
-            include_str!("../../migrations/0002_metrics_samples.sql"),
-            include_str!("../../migrations/0003_sso_binding.sql"),
-            include_str!("../../migrations/0004_branding.sql"),
-        ] {
-            sqlx::raw_sql(migration).execute(&db).await.unwrap();
-        }
         if legacy {
+            for migration in [
+                include_str!("../../migrations/0001_init.sql"),
+                include_str!("../../migrations/0002_metrics_samples.sql"),
+                include_str!("../../migrations/0003_sso_binding.sql"),
+                include_str!("../../migrations/0004_branding.sql"),
+            ] {
+                sqlx::raw_sql(migration).execute(&db).await.unwrap();
+            }
             sqlx::query("INSERT INTO sessions (token_hash, subject, login, display_name, roles, csrf_token, expires_at) VALUES ($1, 'sso:same', 'old', 'Old', ARRAY['admin'], 'old', now() + interval '1 hour')")
                 .bind(vec![1u8; 32]).execute(&db).await.unwrap();
+            sqlx::raw_sql(include_str!("../../migrations/0005_users.sql"))
+                .execute(&db)
+                .await
+                .unwrap();
+        } else {
+            sqlx::migrate!("./migrations").run(&db).await.unwrap();
         }
-        sqlx::raw_sql(include_str!("../../migrations/0005_users.sql"))
-            .execute(&db)
-            .await
-            .unwrap();
         Some(db)
     }
 
@@ -646,6 +648,46 @@ mod database_tests {
         .await
         .unwrap();
         assert_eq!(actions, 1);
+    }
+
+    #[tokio::test]
+    async fn administrator_assigns_auditor_role_through_users_patch() {
+        let Some(db) = database(false).await else {
+            return;
+        };
+        let admin = user(&db, "admin", Role::Admin).await;
+        let target = user(&db, "target", Role::Observer).await;
+        let state = state(db);
+        let (cookie, csrf) = session(&state, admin).await;
+        let (status, updated) = request(
+            state.clone(),
+            Method::PATCH,
+            &format!("/api/v1/users/{target}"),
+            &cookie,
+            Some(&csrf),
+            json!({"role":"auditor","disabled":false}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(updated["role"], "auditor");
+        assert_eq!(
+            sqlx::query_scalar::<_, String>("SELECT role FROM users WHERE id = $1")
+                .bind(target)
+                .fetch_one(&state.db)
+                .await
+                .unwrap(),
+            "auditor"
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM audit_log WHERE action = 'users.update' AND outcome = 'ok' \
+                 AND details->>'role' = 'auditor'"
+            )
+            .fetch_one(&state.db)
+            .await
+            .unwrap(),
+            1
+        );
     }
 
     #[tokio::test]

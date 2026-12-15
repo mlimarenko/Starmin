@@ -1965,7 +1965,12 @@ mod tests {
                 ip: None,
             }
         }
-        for role in [Role::Observer, Role::MailSupport, Role::ServerAdmin] {
+        for role in [
+            Role::Observer,
+            Role::MailSupport,
+            Role::Auditor,
+            Role::ServerAdmin,
+        ] {
             assert!(require_view(&operator(role)).is_ok(), "{role:?}");
             assert!(require_manage(&operator(role)).is_err(), "{role:?}");
             assert!(

@@ -5,9 +5,11 @@
 Personal webmail uses Stalwart's native OIDC issuer and existing non-privileged mailbox principals.
 Configure native HTTPS discovery, signing/JWKS and login; register an authenticated public
 client with authorization-code/refresh grants, S256 and the exact personal callback
-`https://portal.example.com/mailbox/api/v1/auth/sso/callback` for the default mount on
-`https://portal.example.com`. If the [webmail path or origin](deployment.md#where-to-open-starmin)
-changes, update this registration too. Anonymous registration need not be
+`https://portal.example.com/api/v1/auth/sso/callback` for the default `/` mount on
+`https://portal.example.com`. With the Compose local defaults the origin is
+`http://localhost:8080` and the callback omits a path prefix. If the
+[webmail path or origin](deployment.md#where-to-open-starmin) changes, insert that path
+and update this registration too. Anonymous registration need not be
 enabled. The client requests OpenID, offline access and native mail/contacts/calendar scopes.
 
 An external issuer is supported only when Stalwart demonstrably accepts its user access

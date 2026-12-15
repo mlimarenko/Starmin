@@ -32,98 +32,151 @@ The installer only creates a fresh installation. If `.env` already exists, it
 leaves the settings, secrets and data untouched and exits. An existing
 installation is started with `docker compose up -d`.
 
-After installation, administration is at <http://localhost:8080/> and personal
-webmail at <http://localhost:8081/mailbox/>. See
-[Where to open Starmin](#where-to-open-starmin) for listeners, mount paths and
+After installation, administration is at <http://localhost:8080/admin/> and
+personal webmail at <http://localhost:8080/>. See
+[Where to open Starmin](#where-to-open-starmin) for listeners, external paths and
 reverse proxies.
 
-Keep both published ports bound to `127.0.0.1` and put a reverse proxy on
-the same host for remote access. The image is
+Compose publishes one Nginx entrypoint on `127.0.0.1:8080`. Inside the Compose
+network the admin process listens on `0.0.0.0:8080` and the webmail process on
+`0.0.0.0:8081`; both serve their application from `/`. The base paths are only
+the external mounts: the bundled Nginx removes the `/admin` prefix with a
+trailing-slash `proxy_pass` and redirects bare `/admin` to `/admin/`. Compose
+mounts `./deploy/nginx.conf` read-only at
+`/etc/nginx/conf.d/default.conf`. Keep `127.0.0.1:8080` on loopback and put an
+HTTPS reverse proxy on the same host for remote access. The image is
 [`pipingspace/starmin`](https://hub.docker.com/r/pipingspace/starmin).
 
 Personal webmail also needs a native OAuth client in Stalwart. Set
-`STARMIN__SERVER__USER__PUBLIC_ORIGIN` to its HTTPS origin, uncomment the
+`STARMIN__SERVER__USER__PUBLIC_ORIGIN` to its HTTPS origin, register
+`<origin><user_base_path>/api/v1/auth/sso/callback`, uncomment the
 `STARMIN__USER__AUTH__*` block in `.env`, and apply the settings with
 `docker compose up -d`; see
 [authentication prerequisites](webmail.md#authentication-prerequisites).
 
 ## Where to open Starmin
 
-One Starmin process serves two React apps. Each listener serves its own pages,
-assets and API. These are the defaults for the built application:
+One Starmin process serves two React apps. Each internal listener serves its own
+pages, assets and API from `/`. These are the Compose defaults:
 
-| App | Listen address | Public URL | Path setting |
+| App | Internal listener | Public URL | External path |
 | --- | --- | --- | --- |
-| Administration | `0.0.0.0:8080` | `http://localhost:8080/` | `STARMIN__SERVER__ADMIN_BASE_PATH=/` |
-| Personal webmail | `0.0.0.0:8081` | `http://localhost:8081/mailbox/` | `STARMIN__SERVER__USER_BASE_PATH=/mailbox` |
+| Administration | `0.0.0.0:8080` | `http://localhost:8080/admin/` | `STARMIN__SERVER__ADMIN_BASE_PATH=/admin` |
+| Personal webmail | `0.0.0.0:8081` | `http://localhost:8080/` | `STARMIN__SERVER__USER_BASE_PATH=/` |
 
-Set the environment variables and apply them with `docker compose up -d`; an
+In the Compose `.env`, both `PUBLIC_ORIGIN` values are
+`http://localhost:8080`. A base path only declares where the browser sees the
+app; it does not change the listener's own routes. The request must reach the
+listener with the prefix removed. Set the
+environment variables and apply them with `docker compose up -d`; an
 environment change needs a recreated container, not a restart. No frontend
 rebuild is needed.
 `BIND` is the address inside the server or container. `PUBLIC_ORIGIN` is what the
 browser sees: scheme, host and optional port, **without** a path. Use HTTPS except
 on localhost. For paths, use `/` or a prefix such as `/tools/inbox` without a
-trailing slash. Starmin redirects the bare prefix to its slash form. The startup
-log shows `admin_url` and `webmail_url` alongside the two listen addresses.
+trailing slash; update the Nginx location to match. The entrypoint redirects the
+bare prefix to its slash form. The startup log shows `admin_url` and
+`webmail_url` alongside the two listen addresses.
 
 ### One public host and port
 
-For a deployment where both surfaces share one public origin, set these values
-in `.env`:
+For a deployment where both surfaces share one public origin, keep the bundled
+paths and point the HTTPS proxy at the published Nginx:
 
 ```dotenv
 STARMIN__SERVER__ADMIN__PUBLIC_ORIGIN=https://portal.example.com
 STARMIN__SERVER__USER__PUBLIC_ORIGIN=https://portal.example.com
-STARMIN__SERVER__ADMIN_BASE_PATH=/
-STARMIN__SERVER__USER_BASE_PATH=/mailbox
+STARMIN__SERVER__ADMIN_BASE_PATH=/admin
+STARMIN__SERVER__USER_BASE_PATH=/
 ```
-
-Route the exact prefix **and** its subtree to the corresponding listener. Preserve
-the path and `Host`. For example, with Caddy on the Docker host:
 
 ```caddyfile
 portal.example.com {
-    @webmail path /mailbox /mailbox/*
-    reverse_proxy @webmail 127.0.0.1:8081
     reverse_proxy 127.0.0.1:8080
 }
 ```
 
-This leaves `/mailboxes` on the admin listener. To serve webmail at `/` and the
-panel at `/panel`, set the paths to `/` for the user and `/panel` for the admin,
-route `/panel` and `/panel/*` to 8080, and send the rest to 8081. Two non-root
-paths must be disjoint. Do not shadow the root app's routes, such as `/api`,
-`/assets` or `/login`. If Stalwart also serves `/login` on this host, put the
-panel under a prefix or on another host and
+The Nginx container is the only entrypoint for both apps: it routes `/admin/`
+and its subtree to the admin listener after removing the prefix, and everything
+else to the webmail listener. Do not add a second path router in front of it.
+Preserve the original `Host`.
+
+To move the panel to `/panel`, set `STARMIN__SERVER__ADMIN_BASE_PATH=/panel`
+and change both `/admin` locations and the redirect target in `deploy/nginx.conf`.
+Run `docker compose up -d --force-recreate starmin nginx` to apply both changes.
+Two non-root paths must be disjoint. Do not shadow the root app's routes, such
+as `/api`, `/assets` or `/login`. If Stalwart also serves `/login` on this host,
+put the panel under a prefix or on another host and
 [reserve the native routes](authentication.md#personal-users-and-listeners).
 
-### Both apps at `/`
+### Two public DNS names
 
-Use different public hosts or ports. For example, to keep the default listeners
-and publish both on the same host through two HTTPS ports:
+Use a different public host for each app and set both external paths to `/`:
 
 ```dotenv
-STARMIN__SERVER__ADMIN__PUBLIC_ORIGIN=https://portal.example.com:8443
-STARMIN__SERVER__USER__PUBLIC_ORIGIN=https://portal.example.com:9443
+STARMIN__SERVER__ADMIN__PUBLIC_ORIGIN=https://admin.example.com
+STARMIN__SERVER__USER__PUBLIC_ORIGIN=https://mail.example.com
 STARMIN__SERVER__ADMIN_BASE_PATH=/
 STARMIN__SERVER__USER_BASE_PATH=/
 ```
 
-Forward 8443 to 8080 and 9443 to 8081. Different **internal** ports alone cannot
-distinguish two identical public URLs. To change the listeners themselves, set
-`STARMIN__SERVER__ADMIN__BIND` and `STARMIN__SERVER__USER__BIND` and update any
-container port mappings to match.
+The published Nginx selects the listener by host name, so give each name its
+own server block in `deploy/nginx.conf`:
+
+```nginx
+client_max_body_size 36m;
+
+server {
+    listen 80;
+    server_name admin.example.com;
+    location / {
+        proxy_set_header Host $http_host;
+        proxy_pass http://starmin:8080;
+    }
+}
+
+server {
+    listen 80;
+    server_name mail.example.com;
+    location / {
+        proxy_set_header Host $http_host;
+        proxy_pass http://starmin:8081;
+    }
+}
+```
+
+Terminate TLS on the external proxy with one server block per name and forward
+both names to `127.0.0.1:8080`, preserving `Host`. For example, with Caddy on the
+Docker host:
+
+```caddyfile
+admin.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+
+mail.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+With both external paths at `/` there is no prefix to remove and no shared path
+space to divide. Do not put both identical public URLs on one origin: choose
+separate host names, as here, or keep the path layout above.
 
 ### Sign-in and health checks
 
-Register each app's exact public URL followed by `api/v1/auth/sso/callback` with
-its identity provider. In the single-host example the callbacks are
-`https://portal.example.com/api/v1/auth/sso/callback` and
-`https://portal.example.com/mailbox/api/v1/auth/sso/callback`. Configure
+Register each app's exact public URL followed by its base path and
+`api/v1/auth/sso/callback` with its identity provider. The Compose defaults are
+`http://localhost:8080/admin/api/v1/auth/sso/callback` and
+`http://localhost:8080/api/v1/auth/sso/callback`. In the single-host example the
+callbacks are `https://portal.example.com/admin/api/v1/auth/sso/callback` and
+`https://portal.example.com/api/v1/auth/sso/callback`; with two names they are
+`https://admin.example.com/api/v1/auth/sso/callback` and
+`https://mail.example.com/api/v1/auth/sso/callback`. Configure
 [personal OAuth](webmail.md#authentication-prerequisites) separately. Personal
-OAuth requires HTTPS even for local sign-in. Check `/api/v1/health` and
-`/mailbox/api/v1/health` respectively. When moving a mount, update the proxy,
-callback and external checks together.
+OAuth requires HTTPS even for local sign-in. Check `/admin/api/v1/health` and
+`/api/v1/health` respectively. When moving a mount, update the proxy, callback
+and external checks together.
 
 ## Configuration
 
@@ -143,3 +196,24 @@ Stop panel writes while the old image runs against the restored database.
 Keep `.env`, the secret files and the PostgreSQL volume across upgrades. The
 installer only creates a fresh installation; an existing stack is managed with
 Compose.
+
+### Upgrading a previous installation
+
+Installations from releases that published the admin and webmail listeners
+directly on `127.0.0.1:8080` and `127.0.0.1:8081` need the new entrypoint. Keep
+`.env`, `secrets/` and the PostgreSQL volume, and replace `compose.yaml` and
+`deploy/nginx.conf` from the new release. Then change the four values in `.env`:
+
+```dotenv
+STARMIN__SERVER__ADMIN__PUBLIC_ORIGIN=http://localhost:8080
+STARMIN__SERVER__USER__PUBLIC_ORIGIN=http://localhost:8080
+STARMIN__SERVER__ADMIN_BASE_PATH=/admin
+STARMIN__SERVER__USER_BASE_PATH=/
+```
+
+Stop the old stack, apply the settings with `docker compose up -d`, and update
+the webmail OAuth callback to the new origin and path. Port `8081` is no longer
+published; the admin panel is at `/admin/` and webmail at `/`. If a reverse proxy
+in front previously preserved `/mailbox`, point it at `127.0.0.1:8080` and let
+the bundled Nginx route the paths. A custom external path needs a matching
+Nginx location that removes its prefix.
