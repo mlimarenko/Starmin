@@ -1,16 +1,23 @@
 import { useState } from 'react'
 import { createFileRoute, getRouteApi, redirect } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
+import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
-import type { Role, User, Users } from '@/api/endpoints'
-import { usersQuery, useUserMutation } from '@/api/queries'
+import type { Role, RulesAccessOverride, User, Users } from '@/api/endpoints'
+import {
+  rulesAccessQuery,
+  useRulesAccessMutation,
+  usersQuery,
+  useUserMutation,
+} from '@/api/queries'
 import { ErrorState, LoadingState } from '@/components/data-state'
 import { PageHeader } from '@/components/page-header'
 import { LocalDataTable } from '@/components/table/controls'
 import type { ColumnDef } from '@/components/table/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -19,6 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -149,6 +157,179 @@ function GrantDialog({
   )
 }
 
+function RulesAccessCard({ canManage }: { canManage: boolean }) {
+  const { t, formatError } = useI18n()
+  const policy = useQuery(rulesAccessQuery)
+  const save = useRulesAccessMutation()
+  const [username, setUsername] = useState('')
+  const [decision, setDecision] = useState<'allow' | 'deny'>('allow')
+
+  const currentOverrides = policy.data?.overrides ?? []
+
+  function commit(nextDefault: boolean, nextOverrides: RulesAccessOverride[], onDone?: () => void) {
+    save.mutate(
+      { default_allowed: nextDefault, overrides: nextOverrides },
+      {
+        onSuccess: () => {
+          toast.success(t('access.rulesPolicy.saved'))
+          onDone?.()
+        },
+        onError: (error) => toast.error(formatError(error)),
+      },
+    )
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('access.rulesPolicy.title')}</CardTitle>
+        <CardDescription>{t('access.rulesPolicy.description')}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {policy.isError ? (
+          <ErrorState error={policy.error} onRetry={() => void policy.refetch()} />
+        ) : policy.isPending ? (
+          <LoadingState rows={3} />
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <Label>{t('access.rulesPolicy.defaultMode')}</Label>
+                {!canManage ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t('access.rulesPolicy.readOnlyHint')}
+                  </p>
+                ) : null}
+              </div>
+              <div
+                role="radiogroup"
+                aria-label={t('access.rulesPolicy.defaultMode')}
+                className="inline-flex flex-wrap items-center gap-1 rounded-lg border bg-muted/40 p-1"
+              >
+                {[
+                  { value: true, label: t('access.rulesPolicy.allowAll') },
+                  { value: false, label: t('access.rulesPolicy.restrictAll') },
+                ].map((option) => {
+                  const active = policy.data.default_allowed === option.value
+                  return (
+                    <Button
+                      key={String(option.value)}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      size="sm"
+                      variant={active ? 'secondary' : 'ghost'}
+                      disabled={!canManage || save.isPending}
+                      onClick={() => {
+                        if (!active) commit(option.value, currentOverrides)
+                      }}
+                    >
+                      {option.label}
+                    </Button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t pt-4">
+              <h3 className="text-sm font-medium">{t('access.rulesPolicy.overrides')}</h3>
+              {currentOverrides.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {t('access.rulesPolicy.overridesEmpty')}
+                </p>
+              ) : (
+                <ul className="divide-y rounded-md border">
+                  {currentOverrides.map((entry) => (
+                    <li
+                      key={entry.username}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+                    >
+                      <span className="min-w-0 font-mono text-xs break-all">{entry.username}</span>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={entry.allowed ? 'secondary' : 'destructive'}>
+                          {t(
+                            entry.allowed ? 'access.rulesPolicy.allow' : 'access.rulesPolicy.deny',
+                          )}
+                        </Badge>
+                        {canManage ? (
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="ghost"
+                            disabled={save.isPending}
+                            aria-label={t('access.rulesPolicy.remove', {
+                              username: entry.username,
+                            })}
+                            onClick={() => {
+                              commit(
+                                policy.data.default_allowed,
+                                currentOverrides.filter((item) => item.username !== entry.username),
+                              )
+                            }}
+                          >
+                            <Trash2 className="size-4" aria-hidden />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {canManage ? (
+                <form
+                  className="flex flex-col gap-2 pt-2 sm:flex-row sm:items-center"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    const normalized = username.trim().toLowerCase()
+                    if (!normalized) return
+                    const withoutExisting = currentOverrides.filter(
+                      (item) => item.username !== normalized,
+                    )
+                    commit(
+                      policy.data.default_allowed,
+                      [...withoutExisting, { username: normalized, allowed: decision === 'allow' }],
+                      () => setUsername(''),
+                    )
+                  }}
+                >
+                  <Input
+                    value={username}
+                    disabled={save.isPending}
+                    aria-label={t('access.rulesPolicy.userLabel')}
+                    placeholder={t('access.rulesPolicy.userPlaceholder')}
+                    onChange={(event) => setUsername(event.target.value)}
+                    className="sm:flex-1"
+                  />
+                  <Select
+                    value={decision}
+                    disabled={save.isPending}
+                    onValueChange={(value) => setDecision(value as 'allow' | 'deny')}
+                  >
+                    <SelectTrigger
+                      aria-label={t('access.rulesPolicy.decisionLabel')}
+                      className="sm:w-40"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="allow">{t('access.rulesPolicy.allow')}</SelectItem>
+                      <SelectItem value="deny">{t('access.rulesPolicy.deny')}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button type="submit" disabled={save.isPending || !username.trim()}>
+                    {t('access.rulesPolicy.add')}
+                  </Button>
+                </form>
+              ) : null}
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 function AccessPage() {
   const { t } = useI18n()
   const { me } = appRoute.useRouteContext()
@@ -262,6 +443,7 @@ function AccessPage() {
           }
         />
       )}
+      {me.can_view_rules ? <RulesAccessCard canManage={me.can_manage_rules} /> : null}
       {selected && users.data ? (
         <GrantDialog
           key={selected.id}

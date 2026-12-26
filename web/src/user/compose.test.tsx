@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import type { Editor } from '@tiptap/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Compose } from './compose'
@@ -41,7 +42,9 @@ const initial = {
 const onClose = vi.fn()
 const onSaved = vi.fn()
 function button(label: string) {
-  return [...document.querySelectorAll('button')].find((item) => item.textContent === label)!
+  return [...document.querySelectorAll('button')].find(
+    (item) => item.textContent === label || item.getAttribute('aria-label') === label,
+  )!
 }
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -56,6 +59,32 @@ async function settle(ms = 1) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms)
   })
+}
+async function press(target: HTMLElement, key: string, modifiers: KeyboardEventInit = {}) {
+  expect(document.activeElement).toBe(target)
+  const event = new KeyboardEvent('keydown', {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...modifiers,
+  })
+  await act(async () => {
+    target.dispatchEvent(event)
+  })
+  await settle()
+  return event.defaultPrevented
+}
+async function openLinkDialog() {
+  const trigger = button('personalMail.link')
+  await act(async () => {
+    trigger.focus()
+    expect(document.activeElement).toBe(trigger)
+    trigger.click()
+  })
+  await settle()
+  const input = document.getElementById('compose-link') as HTMLInputElement
+  expect(document.activeElement).toBe(input)
+  return { trigger, input }
 }
 async function change(id: string, value: string) {
   const input = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement
@@ -114,6 +143,423 @@ afterEach(async () => {
 })
 
 describe('native personal composer', () => {
+  it('keeps link Enter and cancellation inside the composer without sending mail', async () => {
+    await renderMessage({ ...initial, html: '<p>Body</p>' }, 'native-draft')
+    const { input } = await openLinkDialog()
+    await change('compose-link', 'javascript:alert(1)')
+    await act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      )
+    })
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(input)
+    expect(api.send).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    await change('compose-link', 'https://example.org/')
+    await act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      )
+    })
+    await settle()
+    const surface = document.querySelector('.ProseMirror') as HTMLElement
+    expect(surface.textContent).toContain('Body')
+    expect(surface.querySelector('a')?.getAttribute('href')).toBe('https://example.org/')
+    expect(document.activeElement).toBe(surface)
+    const html = surface.innerHTML
+    const { trigger, input: reopenedInput } = await openLinkDialog()
+    await act(async () => {
+      reopenedInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      )
+    })
+    await settle()
+    expect(document.getElementById('compose-link')).toBeNull()
+    expect(surface.innerHTML).toBe(html)
+    expect(document.activeElement).toBe(trigger)
+    expect(document.getElementById('compose-subject')).not.toBeNull()
+    expect(api.send).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    await settle(1300)
+    expect(api.save).toHaveBeenCalled()
+    const saved = api.save.mock.calls.at(-1)![0].compose
+    expect(saved.html).toContain('https://example.org/')
+    expect(saved.text).toContain('Body')
+    expect(saved.subject).toBe(initial.subject)
+  })
+
+  it.each(['javascript:alert(1)', 'data:text/plain,hello'])(
+    'keeps a draft with an unsafe stored href read-only: %s',
+    async (href) => {
+      await renderMessage(
+        { ...initial, html: `<p><a href="${href}">hello</a></p>` },
+        'native-draft',
+      )
+      expect(document.body.textContent).toContain('personalMail.bodyBlocked')
+      expect(document.querySelector('.ProseMirror')).toBeNull()
+      expect((document.getElementById('compose-body') as HTMLTextAreaElement).readOnly).toBe(true)
+      await settle(1300)
+      expect(api.save).not.toHaveBeenCalled()
+    },
+  )
+
+  const overlongDomain = Array(5).fill('a'.repeat(63)).join('.')
+  const ccWithOverlongDomain = {
+    invalid: `mailto:ok@example.org?cc=first@example.org%2Cbad@${overlongDomain}%2Clast@example.org`,
+    corrected: 'mailto:ok@example.org?cc=first@example.org%2Ccopy@example.org%2Clast@example.org',
+  }
+  const ccAtLocalPartLimit = {
+    invalid: `mailto:ok@example.org?cc=a@example.org%2C${'a'.repeat(65)}@example.org%2Cb@example.org`,
+    corrected: `mailto:ok@example.org?cc=a@example.org%2C${'a'.repeat(64)}@example.org%2Cb@example.org`,
+  }
+
+  const idnCc = `mailto:ok@example.org?cc=first@example.org%2Cuser@${Array(31).fill('%C3%A9').join('.')}`
+  const ccAtMailboxLimit = {
+    invalid: `${idnCc}.ab%2Clast@example.org&subject=A+B&body=x%26cc%3Dy`,
+    corrected: `${idnCc}.a%2Clast@example.org&subject=A+B&body=x%26cc%3Dy`,
+  }
+
+  const middleDotLink = {
+    invalid: 'mailto:ok@example.org?cc=info%40co%C2%B7legi.cat',
+    corrected: 'mailto:info@col%C2%B7legi.cat',
+  }
+
+  const htmlPasteCases = [
+    middleDotLink,
+    {
+      invalid: 'mailto:ok@example.org?cc=a@example.org%2Cbad',
+      corrected:
+        'mailto:ok@example.org?cc=a@example.org%2Cb+tag@example.org&subject=A+B&body=x%26cc%3Dy',
+    },
+    {
+      invalid: 'mailto:user@[IPv6:::ffff:192.000.002.256]?subject=Test',
+      corrected: 'mailto:user@[IPv6:::ffff:192.000.002.001]?subject=Test',
+    },
+    ccAtLocalPartLimit,
+    ccWithOverlongDomain,
+    ccAtMailboxLimit,
+  ].flatMap((fixture) => ['Enter', 'Escape', 'Cancel'].map((action) => ({ ...fixture, action })))
+
+  it.each(htmlPasteCases)(
+    'saves HTML paste only after confirmation and reopens the result: $action, $invalid',
+    async ({ invalid, corrected: href, action }) => {
+      await renderMessage({ ...initial, html: '<p>Body</p>' }, 'native-draft')
+      const surface = document.querySelector('.ProseMirror') as HTMLElement & { editor: Editor }
+      const { editor } = surface
+      await act(async () => {
+        // jsdom has no layout for ProseMirror to scroll the pasted selection into view.
+        editor.view.setProps({ handleScrollToSelection: () => true })
+        editor.commands.setTextSelection(3)
+        editor.view.focus()
+      })
+      const fragment = `<strong><a href="${invalid.replace(/&/g, '&amp;')}">hello</a></strong><em> world</em>`
+      const event = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'clipboardData', {
+        value: {
+          types: ['text/html', 'text/plain'],
+          files: [],
+          getData: (type: string) => (type === 'text/html' ? fragment : 'hello world'),
+        },
+      })
+      await act(async () => {
+        surface.dispatchEvent(event)
+      })
+      await settle()
+      expect(event.defaultPrevented).toBe(true)
+      const input = document.getElementById('compose-link') as HTMLInputElement
+      expect(document.activeElement).toBe(input)
+      expect(input.value).toBe(invalid)
+      expect(input.getAttribute('aria-describedby')).toBe('compose-link-error')
+      expect(document.getElementById('compose-link-error')?.textContent).toBe(
+        'personalMail.linkInvalidMailto',
+      )
+      expect(document.body.textContent).toContain('personalMail.repairPastedLink')
+      expect(await press(input, 'Enter')).toBe(true)
+      expect(document.activeElement).toBe(input)
+      expect(input.getAttribute('aria-invalid')).toBe('true')
+      expect(editor.state.selection).toMatchObject({ anchor: 3, head: 3 })
+      expect(editor.getHTML()).toBe('<p>Body</p>')
+      await settle(1300)
+      expect(api.save).not.toHaveBeenCalled()
+
+      await change('compose-link', href)
+      expect(input.getAttribute('aria-invalid')).toBe('false')
+      await settle(1300)
+      expect(editor.getHTML()).toBe('<p>Body</p>')
+      expect(api.save).not.toHaveBeenCalled()
+      if (action !== 'Enter') {
+        if (action === 'Escape') await press(input, 'Escape')
+        else {
+          await act(async () => button('common.cancel').click())
+          await settle()
+        }
+        expect(document.getElementById('compose-link')).toBeNull()
+        expect(document.activeElement).toBe(surface)
+        expect(editor.state.selection).toMatchObject({ anchor: 3, head: 3 })
+        expect(editor.getHTML()).toBe('<p>Body</p>')
+        await settle(1300)
+        expect(api.save).not.toHaveBeenCalled()
+        expect(api.send).not.toHaveBeenCalled()
+        expect(onClose).not.toHaveBeenCalled()
+        return
+      }
+
+      expect(await press(input, 'Enter')).toBe(true)
+      expect(document.getElementById('compose-link')).toBeNull()
+      expect(document.activeElement).toBe(surface)
+      expect(surface.querySelector('a')?.getAttribute('href')).toBe(href)
+      expect(surface.querySelector('a')?.textContent).toBe('hello')
+      expect(surface.querySelector('strong')?.textContent).toBe('hello')
+      expect(surface.querySelector('em')?.textContent).toBe(' world')
+      expect(editor.getText()).toBe('Bohello worlddy')
+      expect(editor.state.selection).toMatchObject({ anchor: 14, head: 14 })
+      await act(async () => {
+        editor.view.dispatch(editor.state.tr.insertText('X'))
+      })
+      expect(editor.getText()).toBe('Bohello worldXdy')
+      await settle(1300)
+      expect(api.save).toHaveBeenCalledTimes(1)
+      expect(api.save.mock.calls[0][0].previous_id).toBe('native-draft')
+      const saved: ComposeMessage = api.save.mock.calls[0][0].compose
+      expect(saved.text).toBe('Bohello worldXdy')
+      expect(saved.html).toContain(`href="${href.replace(/&/g, '&amp;')}"`)
+      expect(saved.html).toContain('<strong>hello</strong>')
+      expect(saved.html).toContain('<em> world')
+      expect(saved.html).not.toContain(invalid)
+
+      await act(async () => root.render(null))
+      await settle()
+      await renderMessage(saved, 'draft')
+      const loaded = document.querySelector('.ProseMirror') as HTMLElement & { editor: Editor }
+      expect(loaded.getAttribute('contenteditable')).toBe('true')
+      expect(loaded.querySelector('a')?.getAttribute('href')).toBe(href)
+      expect(loaded.querySelector('strong')?.textContent).toBe('hello')
+      expect(loaded.querySelector('em')?.textContent).toContain(' world')
+      expect(loaded.textContent).toBe(saved.text)
+      await act(async () => {
+        loaded.editor.commands.setTextSelection(5)
+        loaded.editor.view.focus()
+      })
+      await press(loaded, 'k', { ctrlKey: true })
+      const reopened = document.getElementById('compose-link') as HTMLInputElement
+      expect(reopened.value).toBe(href)
+      expect(reopened.getAttribute('aria-invalid')).toBe('false')
+      expect(document.body.textContent).toContain('personalMail.editLinkAddress')
+      await press(reopened, 'Escape')
+      expect(document.activeElement).toBe(loaded)
+      expect(loaded.editor.state.selection).toMatchObject({ anchor: 5, head: 5 })
+      await settle(1300)
+      expect(api.save).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        loaded.editor.view.dispatch(loaded.editor.state.tr.insertText('Y'))
+      })
+      expect(loaded.querySelector('a')?.textContent).toBe('heYllo')
+      expect(loaded.querySelector('a')?.getAttribute('href')).toBe(href)
+      await settle(1300)
+      expect(api.save).toHaveBeenCalledTimes(2)
+      expect(api.save.mock.calls[1][0]).toMatchObject({
+        previous_id: 'draft',
+        compose: { text: 'BoheYllo worldXdy' },
+      })
+      expect(api.send).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    middleDotLink,
+    {
+      invalid: 'mailto:ok@example.org?cc=a@example.org%2Cbad',
+      corrected: 'mailto:ok@example.org?cc=a@example.org%2Cb@example.org',
+    },
+    ccAtLocalPartLimit,
+    ccWithOverlongDomain,
+    ccAtMailboxLimit,
+  ])(
+    'repairs an encoded Cc in a loaded link and keeps the caret for the next edit: $invalid',
+    async ({ invalid, corrected }) => {
+      const html = `<p><a href="${invalid.replace(/&/g, '&amp;')}">hello</a></p>`
+      await renderMessage({ ...initial, text: 'hello', html }, 'native-draft')
+      expect(document.body.textContent).not.toContain('personalMail.bodyBlocked')
+      const surface = document.querySelector('.ProseMirror') as HTMLElement & { editor: Editor }
+      expect(surface.getAttribute('contenteditable')).toBe('true')
+      expect(surface.querySelector('a')?.getAttribute('href')).toBe(invalid)
+      const original = surface.innerHTML
+      const { editor } = surface
+      await act(async () => {
+        editor.commands.setTextSelection(3)
+        editor.view.focus()
+      })
+      await settle(1300)
+      expect(api.save).not.toHaveBeenCalled()
+
+      expect(await press(surface, 'k', { ctrlKey: true })).toBe(true)
+      const input = document.getElementById('compose-link') as HTMLInputElement
+      expect(input.value).toBe(invalid)
+      expect(document.body.textContent).toContain('personalMail.editLinkAddress')
+      expect(await press(input, 'Enter')).toBe(true)
+      expect(document.activeElement).toBe(input)
+      expect(input.value).toBe(invalid)
+      expect(input.getAttribute('aria-invalid')).toBe('true')
+      expect(input.getAttribute('aria-describedby')).toBe('compose-link-error')
+      const error = document.getElementById('compose-link-error')
+      expect(error?.getAttribute('role')).toBe('alert')
+      expect(error?.textContent).toBe('personalMail.linkInvalidMailto')
+      expect(surface.innerHTML).toBe(original)
+      await settle(1300)
+      expect(api.save).not.toHaveBeenCalled()
+
+      await change('compose-link', corrected)
+      await press(input, 'Escape')
+      expect(document.getElementById('compose-link')).toBeNull()
+      expect(document.activeElement).toBe(surface)
+      expect(editor.state.selection).toMatchObject({ anchor: 3, head: 3 })
+      expect(surface.innerHTML).toBe(original)
+      await settle(1300)
+      expect(api.save).not.toHaveBeenCalled()
+
+      const { input: reopened } = await openLinkDialog()
+      expect(reopened.value).toBe(invalid)
+      expect(reopened.getAttribute('aria-invalid')).toBe('false')
+      expect(document.getElementById('compose-link-error')).toBeNull()
+      await change('compose-link', corrected)
+      expect(await press(reopened, 'Enter')).toBe(true)
+      expect(document.getElementById('compose-link')).toBeNull()
+      expect(document.activeElement).toBe(surface)
+      expect(surface.querySelector('a')?.getAttribute('href')).toBe(corrected)
+      expect(surface.querySelector('a')?.textContent).toBe('hello')
+      expect(editor.state.selection).toMatchObject({ anchor: 3, head: 3 })
+      // Use the returned selection, without moving the caret or specifying an insertion range.
+      await act(async () => {
+        editor.view.dispatch(editor.state.tr.insertText('X'))
+      })
+      expect(surface.querySelector('a')?.textContent).toBe('heXllo')
+      await settle(1300)
+      expect(api.save).toHaveBeenCalledTimes(1)
+      expect(api.save.mock.calls[0][0].previous_id).toBe('native-draft')
+      const saved: ComposeMessage = api.save.mock.calls[0][0].compose
+      expect(saved.html).toContain(`href="${corrected.replace(/&/g, '&amp;')}"`)
+      expect(saved.html).not.toContain(invalid.replace(/&/g, '&amp;'))
+      expect(saved.text).toBe('heXllo')
+
+      await act(async () => root.render(null))
+      await settle()
+      await renderMessage(saved, 'draft')
+      const loaded = document.querySelector('.ProseMirror') as HTMLElement & { editor: Editor }
+      expect(loaded.getAttribute('contenteditable')).toBe('true')
+      expect(loaded.querySelector('a')?.getAttribute('href')).toBe(corrected)
+      expect(loaded.querySelector('a')?.textContent).toBe('heXllo')
+      await act(async () => {
+        loaded.editor.commands.setTextSelection(3)
+        loaded.editor.view.focus()
+      })
+      expect(await press(loaded, 'k', { ctrlKey: true })).toBe(true)
+      const savedInput = document.getElementById('compose-link') as HTMLInputElement
+      expect(savedInput.value).toBe(corrected)
+      expect(savedInput.getAttribute('aria-invalid')).toBe('false')
+      expect(document.getElementById('compose-link-error')).toBeNull()
+      await press(savedInput, 'Escape')
+      expect(document.activeElement).toBe(loaded)
+      expect(loaded.editor.state.selection).toMatchObject({ anchor: 3, head: 3 })
+      await settle(1300)
+      expect(api.save).toHaveBeenCalledTimes(1)
+      expect(api.send).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    {
+      invalid: 'mailto:%22a%20b%22@example.org?cc=user@@example.org',
+      href: 'mailto:%22a%20b%22@example.org?cc=%22c%2Cd%40e%22@example.org',
+    },
+    {
+      invalid: 'mailto:user@[192.0.2.1]?cc=ok@example.org,bad@[192.0.2.256]',
+      href: 'mailto:user@[192.0.2.1]?subject=Test',
+    },
+    {
+      invalid: 'mailto:ok@example.org?bcc=first@example.org%2Cbad@%5B192.0.256.1%5D',
+      href: 'mailto:user@%5B192.0.2.1%5D?subject=Test',
+    },
+    {
+      invalid: 'mailto:user@%5BIPv6:2001:db8::1::2%5D?subject=Test',
+      href: 'mailto:user@%5BIPv6:2001:db8::1%5D?subject=Test',
+    },
+  ])(
+    'corrects and reopens $href with Russian-layout shortcuts without sending',
+    async ({ invalid, href }) => {
+      await renderMessage({ ...initial, html: '<p>Body</p>' }, 'native-draft')
+      const surface = document.querySelector('.ProseMirror') as HTMLElement
+      await act(async () => surface.focus())
+      expect(await press(surface, 'л', { code: 'KeyK', ctrlKey: true })).toBe(true)
+      const input = document.getElementById('compose-link') as HTMLInputElement
+      await change('compose-link', invalid)
+      expect(await press(input, 'Enter')).toBe(true)
+      expect(document.activeElement).toBe(input)
+      expect(input.getAttribute('aria-invalid')).toBe('true')
+      expect(document.getElementById('compose-link-error')?.textContent).toBe(
+        'personalMail.linkInvalidMailto',
+      )
+      expect(surface.textContent).toBe('Body')
+      expect(surface.querySelector('a')).toBeNull()
+      await settle(1300)
+      expect(api.save).not.toHaveBeenCalled()
+      expect(api.send).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+
+      await change('compose-link', href)
+      expect(input.getAttribute('aria-invalid')).toBe('false')
+      expect(document.getElementById('compose-link-error')).toBeNull()
+      expect(await press(input, 'Enter')).toBe(true)
+      expect(document.getElementById('compose-link')).toBeNull()
+      expect(document.activeElement).toBe(surface)
+      expect(surface.querySelector('a')?.getAttribute('href')).toBe(href)
+      expect(surface.querySelector('a')?.textContent).toBe(href)
+      await settle(1300)
+      expect(api.save).toHaveBeenCalledTimes(1)
+      const saved: ComposeMessage = api.save.mock.calls[0][0].compose
+      expect(saved.html).toContain(`href="${href}"`)
+      expect(saved.text).toContain(href)
+      expect(saved.text).toContain('Body')
+      expect(api.send).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+
+      await act(async () => root.render(null))
+      await settle()
+      await renderMessage(saved, 'draft')
+      expect(document.body.textContent).not.toContain('personalMail.bodyBlocked')
+      const reopened = document.querySelector('.ProseMirror') as HTMLElement
+      expect(reopened.getAttribute('contenteditable')).toBe('true')
+      expect(reopened.querySelector('a')?.getAttribute('href')).toBe(href)
+      expect(reopened.querySelector('a')?.textContent).toBe(href)
+      expect(reopened.textContent).toBe(saved.text)
+      const html = reopened.innerHTML
+      await act(async () => {
+        reopened.focus()
+        // Put the caret inside the saved link, not at the start of the paragraph.
+        document.getSelection()!.collapse(reopened.querySelector('a')!.firstChild!, 1)
+        document.dispatchEvent(new Event('selectionchange'))
+      })
+      await settle()
+      expect(await press(reopened, 'л', { code: 'KeyK', metaKey: true })).toBe(true)
+      const nextInput = document.getElementById('compose-link') as HTMLInputElement
+      expect(document.activeElement).toBe(nextInput)
+      expect(nextInput.value).toBe(href)
+      expect(nextInput.getAttribute('aria-invalid')).toBe('false')
+      await change('compose-link', 'https://example.org/cancelled')
+      await press(nextInput, 'Escape')
+      expect(document.getElementById('compose-link')).toBeNull()
+      expect(document.activeElement).toBe(reopened)
+      expect(reopened.innerHTML).toBe(html)
+      await settle(1300)
+      expect(api.save).toHaveBeenCalledTimes(1)
+      expect(api.send).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    },
+  )
+
   it('permits only an explicit corrected send after inspecting a created submission rejected before queueing', async () => {
     api.send.mockRejectedValueOnce(
       new ApiError(409, 'stalwart.rejected', 'Submission was rejected before queueing'),
@@ -805,7 +1251,7 @@ describe('native personal composer', () => {
 
   it('cancels Enter in the rich-editor link address so it cannot implicitly send', async () => {
     await renderMessage({ ...initial, html: '<p>Body</p>' })
-    const link = document.getElementById('compose-link') as HTMLInputElement
+    const { input: link } = await openLinkDialog()
     expect(link).toBeTruthy()
     const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     await act(async () => {

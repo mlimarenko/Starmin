@@ -32,14 +32,18 @@ restart does not recreate the container with a new `.env`.
 | `auth.local_admin.username`, `auth.local_admin.password_hash_file` | Local administrator; create the hash with `starmin hash-password` |
 | `auth.oidc.*` | Issuer, client and groups claim; no role mapping |
 | `auth.oidc.allowed_group` | Exact admission group (also `STARMIN__AUTH__OIDC__ALLOWED_GROUP`); never grants elevated roles |
-| `error_reporting.dsn_file` | Optional Sentry-compatible project DSN file for GlitchTip error reporting |
+| `error_reporting.dsn_file` | Sentry-compatible project DSN file for GlitchTip error reporting (defaults in `compose.yaml` to `deploy/observability/glitchtip-dsn`) |
 
 ## Error reporting
 
-Set `STARMIN__ERROR_REPORTING__DSN_FILE` to the path of a server-side file
-containing your project's DSN. HTTPS and numeric loopback HTTP are accepted by
-default. Leave the file setting unset to disable reporting. An unreadable or
-invalid file also disables reporting.
+`compose.yaml` enables public OTLP export (`https://otel.piping.space`)
+and mounts `deploy/observability/glitchtip-dsn` at `/run/error-reporting-dsn` by
+default. Override `STARMIN__ERROR_REPORTING__DSN_FILE` to point at another file
+containing your project's DSN, or set it empty to disable reporting. Set
+`OTEL_LOGS_EXPORTER`, `OTEL_TRACES_EXPORTER`, and `OTEL_METRICS_EXPORTER` to
+`none`, or set `OTEL_EXPORTER_OTLP_ENDPOINT` empty, to disable OTLP export.
+HTTPS and numeric loopback HTTP are accepted by default. An unreadable or invalid
+file also disables reporting.
 
 When a mesh sidecar supplies mutual TLS, set
 `STARMIN__ERROR_REPORTING__MESH_ORIGIN` to the receiver's exact HTTP origin with

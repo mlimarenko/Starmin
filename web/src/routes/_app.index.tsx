@@ -9,9 +9,8 @@ import { MetricsSummary, ReportTable } from '@/components/metrics-summary'
 import { MetricsTrend } from '@/components/metrics-trend'
 import { MetricDetails } from '@/components/metric-details'
 import { ServerBlockedIps } from '@/components/server-blocked-ips'
-import { TabSelect } from '@/components/tab-select'
-import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { SectionTabs } from '@/components/section-tabs'
+import { SegmentedControl, TabsContent } from '@/components/ui/tabs'
 import { useI18n } from '@/i18n/provider'
 import { strParam } from '@/lib/search-params'
 import type { MetricDetail } from '@/lib/metric-details'
@@ -57,24 +56,12 @@ function WindowToggle({
 }) {
   const { t } = useI18n()
   return (
-    <div
-      role="group"
-      aria-label={t('dashboard.window.label')}
-      className="flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
-    >
-      {WINDOWS.map((option) => (
-        <Button
-          key={option}
-          type="button"
-          size="sm"
-          variant={value === option ? 'secondary' : 'ghost'}
-          aria-pressed={value === option}
-          onClick={() => onChange(option)}
-        >
-          {t(`dashboard.window.${option}`)}
-        </Button>
-      ))}
-    </div>
+    <SegmentedControl
+      label={t('dashboard.window.label')}
+      value={value}
+      onChange={onChange}
+      items={WINDOWS.map((option) => ({ value: option, label: t(`dashboard.window.${option}`) }))}
+    />
   )
 }
 
@@ -156,7 +143,7 @@ function DashboardPage() {
           ) : null
         }
       />
-      <Tabs
+      <SectionTabs
         value={tab}
         onValueChange={(value) =>
           void navigate({
@@ -166,30 +153,10 @@ function DashboardPage() {
             }),
           })
         }
+
+        label={t('dashboard.tabsLabel')}
+        items={TABS.map((value) => ({ value, label: t(`dashboard.tabs.${value}`) }))}
       >
-        <TabSelect
-          className="md:hidden"
-          value={tab}
-          onValueChange={(value) =>
-            void navigate({
-              search: (prev) => ({
-                ...prev,
-                tab: value === 'overview' ? undefined : (value as DashboardTab),
-              }),
-            })
-          }
-          label={t('dashboard.tabsLabel')}
-          items={TABS.map((value) => ({ value, label: t(`dashboard.tabs.${value}`) }))}
-        />
-        <div className="hidden md:block">
-          <TabsList aria-label={t('dashboard.title')}>
-            {TABS.map((value) => (
-              <TabsTrigger key={value} value={value}>
-                {t(`dashboard.tabs.${value}`)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
         <TabsContent value="overview">
           <OverviewTab window={window} onDetail={openDetail} />
         </TabsContent>
@@ -206,7 +173,7 @@ function DashboardPage() {
             </div>
           </TabsContent>
         ))}
-      </Tabs>
+      </SectionTabs>
       <MetricDetails
         detail={detail}
         me={me}

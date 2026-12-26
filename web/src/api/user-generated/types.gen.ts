@@ -98,6 +98,22 @@ export type BrandingDocument = {
 
 export type BrandingFaviconUpload = Blob | File
 
+export type BulkMessageChange = {
+  action: MessageAction
+  folder?: string | null
+  folder_id?: string | null
+  ids?: Array<string>
+  q?: string | null
+  select_all?: boolean
+}
+
+export type BulkMutationResult = {
+  changed: number
+  failed: number
+  matched: number
+  truncated: boolean
+}
+
 export type Calendar = {
   color?: string | null
   id: string
@@ -563,6 +579,14 @@ export type RecurrenceWrite = {
   interval: number
 }
 
+export type ReleaseStatus = 'current' | 'update_available' | 'unavailable'
+
+export type ReleaseUpdate = {
+  current_version: string
+  latest_version: string | null
+  status: ReleaseStatus
+}
+
 export type RsvpWrite = {
   status: ParticipationStatus
 }
@@ -657,6 +681,10 @@ export type UserHealth = {
 }
 
 export type UserMe = {
+  /**
+   * Whether personal delivery rules are accessible to this user under admin policy.
+   */
+  can_manage_rules: boolean
   /**
    * Send as X-Mail-CSRF-Token on mutations. Never reuse the operator CSRF token.
    */
@@ -1727,6 +1755,30 @@ export type UserMailMessagesResponses = {
 
 export type UserMailMessagesResponse = UserMailMessagesResponses[keyof UserMailMessagesResponses]
 
+export type UserMailBulkChangeData = {
+  body: BulkMessageChange
+  path?: never
+  query?: never
+  url: '/api/v1/mail/messages/bulk'
+}
+
+export type UserMailBulkChangeErrors = {
+  /**
+   * Bad Request
+   */
+  400: unknown
+}
+
+export type UserMailBulkChangeResponses = {
+  /**
+   * OK
+   */
+  200: BulkMutationResult
+}
+
+export type UserMailBulkChangeResponse =
+  UserMailBulkChangeResponses[keyof UserMailBulkChangeResponses]
+
 export type UserMailMessageData = {
   body?: never
   path: {
@@ -1958,11 +2010,34 @@ export type UserPreferencesPutResponses = {
 export type UserPreferencesPutResponse =
   UserPreferencesPutResponses[keyof UserPreferencesPutResponses]
 
+export type UserReleaseUpdateData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/api/v1/release-update'
+}
+
+export type UserReleaseUpdateResponses = {
+  /**
+   * OK
+   */
+  200: ReleaseUpdate
+}
+
+export type UserReleaseUpdateResponse = UserReleaseUpdateResponses[keyof UserReleaseUpdateResponses]
+
 export type UserRulesDeleteData = {
   body?: never
   path?: never
   query?: never
   url: '/api/v1/rules'
+}
+
+export type UserRulesDeleteErrors = {
+  /**
+   * Forbidden
+   */
+  403: unknown
 }
 
 export type UserRulesDeleteResponses = {
@@ -1979,6 +2054,13 @@ export type UserRulesGetData = {
   path?: never
   query?: never
   url: '/api/v1/rules'
+}
+
+export type UserRulesGetErrors = {
+  /**
+   * Forbidden
+   */
+  403: unknown
 }
 
 export type UserRulesGetResponses = {
@@ -2007,6 +2089,10 @@ export type UserRulesPutErrors = {
    * Bad Request
    */
   400: unknown
+  /**
+   * Forbidden
+   */
+  403: unknown
   /**
    * Conflict
    */

@@ -54,6 +54,23 @@ describe('rich markup subset', () => {
     }
   })
 
+  it('accepts an IDNA middle dot only in context and preserves domain boundaries', () => {
+    expect(safeLinkHref('mailto:info@col%C2%B7legi.cat')).toBe(true)
+    expect(safeLinkHref('mailto:?To=info%40col%C2%B7legi.cat')).toBe(true)
+    for (const href of [
+      'mailto:info@co%C2%B7legi.cat',
+      'mailto:info@col%C2%B7legi%E3%80%82cat',
+      'mailto:info@col%C2%B7legi%252Ecat',
+      'mailto:info@col%C2%B7legi.cat%3A80',
+      'mailto:info@-col%C2%B7legi.cat',
+      'mailto:info@col%C2%B7legi-.cat',
+      'mailto:info@col%C2%B7legi..cat',
+      'mailto:info@col%C2%B7legi.cat.',
+    ]) {
+      expect(safeLinkHref(href), href).toBe(false)
+    }
+  })
+
   it('keeps newlines and Unicode when converting plain text to paragraphs', () => {
     expect(plainToHtml('a ☃\nb <c>')).toBe('<p>a ☃</p><p>b &lt;c&gt;</p>')
     expect(plainToHtml('')).toBe('')

@@ -626,6 +626,7 @@ mod tests {
             local_admin: None,
             sso: None,
             login_limiter: crate::auth::local::LoginLimiter::default(),
+            release: Arc::new(crate::release::ReleaseMonitor::new()),
         });
         std::fs::remove_file(password_file).unwrap();
         state
@@ -860,6 +861,7 @@ mod tests {
             db,
             jmap,
             auth: None,
+            release: Arc::new(crate::release::ReleaseMonitor::new()),
         })
     }
 

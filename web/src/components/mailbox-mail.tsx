@@ -19,6 +19,7 @@ import { Pagination } from '@/components/pagination'
 import { MailboxCleanupDialog } from '@/components/mailbox-cleanup-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useRowSelection } from '@/lib/row-selection'
+import { buildMailSrcDoc } from '@/lib/mail-html'
 import { DEFAULT_PAGE_SIZE, MAIL_PAGE_SIZES } from '@/lib/pagination'
 import { SearchInput } from '@/components/search-input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -543,11 +544,13 @@ function MailboxMailView({ accountId, email, canManageMail }: MailProps) {
 
 function MessageHtml({ html, subject }: { html: string; subject: string }) {
   const { t } = useI18n()
+  const policy =
+    "default-src 'none'; img-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
   return (
     <div className="flex flex-col gap-1">
       <iframe
         title={subject}
-        srcDoc={html}
+        srcDoc={buildMailSrcDoc(html, policy)}
         sandbox=""
         referrerPolicy="no-referrer"
         className="h-[28rem] w-full rounded-md border bg-white"

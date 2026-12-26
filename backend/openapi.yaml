@@ -5,7 +5,7 @@ info:
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
-  version: 0.0.4
+  version: 1.0.0
 paths:
   /api/v1/accounts:
     get:
@@ -2413,6 +2413,54 @@ paths:
           description: Not Found
         '409':
           description: Conflict
+      security:
+      - apiToken: []
+  /api/v1/release-update:
+    get:
+      tags:
+      - release
+      summary: Compare the running build with the newest stable public release.
+      operationId: release_update
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseUpdate'
+  /api/v1/rules/access:
+    get:
+      tags:
+      - rules
+      summary: Read the global and per-user delivery rules access policy for webmail users.
+      operationId: get_rules_access
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RulesAccessPolicy'
+      security:
+      - apiToken: []
+    put:
+      tags:
+      - rules
+      summary: Update the global and per-user delivery rules access policy for webmail users.
+      operationId: put_rules_access
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RulesAccessPolicy'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RulesAccessPolicy'
       security:
       - apiToken: []
   /api/v1/server/actions:
@@ -6749,6 +6797,27 @@ components:
           description: Milliseconds, not seconds.
           minimum: 0
       additionalProperties: false
+    ReleaseStatus:
+      type: string
+      enum:
+      - current
+      - update_available
+      - unavailable
+    ReleaseUpdate:
+      type: object
+      required:
+      - current_version
+      - latest_version
+      - status
+      properties:
+        current_version:
+          type: string
+        latest_version:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/ReleaseStatus'
     Report:
       type: object
       required:
@@ -7000,6 +7069,31 @@ components:
       - rsa2048
       - rsa3072
       - rsa4096
+    RulesAccessOverride:
+      type: object
+      description: One user-specific exception overriding the default webmail delivery rules policy.
+      required:
+      - username
+      - allowed
+      properties:
+        allowed:
+          type: boolean
+        username:
+          type: string
+      additionalProperties: false
+    RulesAccessPolicy:
+      type: object
+      description: Access policy governing whether webmail users may manage personal delivery rules.
+      required:
+      - default_allowed
+      properties:
+        default_allowed:
+          type: boolean
+        overrides:
+          type: array
+          items:
+            $ref: '#/components/schemas/RulesAccessOverride'
+      additionalProperties: false
     RulesView:
       type: object
       description: The rules of a mailbox and whether the panel manages its active script.

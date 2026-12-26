@@ -1,6 +1,6 @@
 # Документация Starmin
 
-[![Версия](https://img.shields.io/github/v/release/mlimarenko/starmin?style=flat-square&logo=github&color=16855b)](https://github.com/mlimarenko/starmin/releases)
+[![Версия](https://img.shields.io/github/v/release/mlimarenko/Starmin?style=flat-square&logo=github&color=16855b)](https://github.com/mlimarenko/Starmin/releases)
 [![Загрузки pipingspace/starmin](https://img.shields.io/docker/pulls/pipingspace/starmin?style=flat-square&logo=docker&logoColor=white&color=2496ed)](https://hub.docker.com/r/pipingspace/starmin)
 
 [English](../../README.md)

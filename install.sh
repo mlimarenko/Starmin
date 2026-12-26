@@ -8,7 +8,7 @@ die() {
 }
 
 if [[ -z ${BASH_SOURCE[0]:-} ]]; then
-  version='0.0.4'
+  version='1.0.0'
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Use install.sh from a published release.'
   [[ ! -L starmin ]] || die 'Refusing to install into a symbolic link.'
   if [[ -f starmin/.env && -f starmin/compose.yaml ]]; then
@@ -20,7 +20,7 @@ if [[ -z ${BASH_SOURCE[0]:-} ]]; then
   docker compose version >/dev/null || die 'Docker with Compose v2 is required.'
   stage=$(mktemp -d .starmin.XXXXXXXX)
   trap 'rm -rf -- "$stage"' EXIT
-  curl -fsSL "https://github.com/mlimarenko/starmin/archive/refs/tags/v${version}.tar.gz" |
+  curl -fsSL "https://github.com/mlimarenko/Starmin/archive/refs/tags/v${version}.tar.gz" |
     tar -xz --strip-components=1 -C "$stage"
   [[ -f $stage/install.sh ]] || die 'Incomplete release archive.'
   mv -Tn -- "$stage" starmin

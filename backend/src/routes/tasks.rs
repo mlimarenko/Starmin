@@ -1732,6 +1732,7 @@ mod tests {
             login_limiter: Default::default(),
             db,
             settings,
+            release: Arc::new(crate::release::ReleaseMonitor::new()),
         })
     }
 

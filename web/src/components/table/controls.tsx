@@ -103,6 +103,8 @@ function ColumnFilter<T>({
   const selected = controls.filters[column.id] ?? []
   const missing = selected.filter((value) => !options.some((option) => option.value === value))
   const filterName = `${t('common.filter')}: ${column.header}`
+  let filterButtonClass: string | undefined = undefined
+  if (!toolbar) filterButtonClass = selected.length ? 'text-primary max-sm:hidden' : 'max-sm:hidden'
   return (
     <Popover
       open={open}
@@ -116,9 +118,7 @@ function ColumnFilter<T>({
           variant={toolbar ? 'outline' : 'ghost'}
           size={toolbar ? 'sm' : 'icon-xs'}
           aria-label={filterName}
-          className={
-            toolbar ? undefined : selected.length ? 'text-primary max-sm:hidden' : 'max-sm:hidden'
-          }
+          className={filterButtonClass}
         >
           <Filter className="size-3.5" aria-hidden />
           {toolbar ? column.header : null}
@@ -400,18 +400,17 @@ export function LocalDataTable<T>({
         />
       ) : null}
 
-      {mobileRow ? (
-        rows.length ? (
-          <MobileList>
-            {rows.map((row) => (
-              <li key={rowKey(row)} className="p-3">
-                {mobileRow(row)}
-              </li>
-            ))}
-          </MobileList>
-        ) : (
-          <MobileListEmpty message={data.length === 0 && emptyMessage ? emptyMessage : undefined} />
-        )
+      {mobileRow && rows.length ? (
+        <MobileList>
+          {rows.map((row) => (
+            <li key={rowKey(row)} className="p-3">
+              {mobileRow(row)}
+            </li>
+          ))}
+        </MobileList>
+      ) : null}
+      {mobileRow && !rows.length ? (
+        <MobileListEmpty message={data.length === 0 && emptyMessage ? emptyMessage : undefined} />
       ) : null}
 
       <TableScroll

@@ -22,24 +22,78 @@ use crate::auth::{Capability, Operator};
 use crate::directory::{Domains, addresses_of};
 use crate::error::{AppError, AppResult};
 use crate::routes::accounts;
+use crate::rules_access::{RulesAccessOverride, RulesAccessPolicy};
 use crate::sieve::{
     AutoReply, DeliveryCondition, DeliveryRules, ForwardWindow, SCRIPT_NAME, decode_marker,
 };
 use crate::stalwart::{As, SIEVE, UserSession};
 
 pub(crate) fn router() -> Router<Arc<AdminState>> {
-    Router::new().route(
-        "/accounts/{id}/rules",
-        get(get_rules).put(put_rules).delete(delete_rules),
-    )
+    Router::new()
+        .route("/rules/access", get(get_rules_access).put(put_rules_access))
+        .route(
+            "/accounts/{id}/rules",
+            get(get_rules).put(put_rules).delete(delete_rules),
+        )
 }
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(get_rules, put_rules, delete_rules),
-    components(schemas(RulesView, DeliveryRules, DeliveryCondition, ForwardWindow, AutoReply))
+    paths(get_rules_access, put_rules_access, get_rules, put_rules, delete_rules),
+    components(schemas(
+        RulesAccessPolicy,
+        RulesAccessOverride,
+        RulesView,
+        DeliveryRules,
+        DeliveryCondition,
+        ForwardWindow,
+        AutoReply
+    ))
 )]
 pub(crate) struct Api;
+
+/// Read the global and per-user delivery rules access policy for webmail users.
+#[utoipa::path(
+    get,
+    path = "/api/v1/rules/access",
+    tag = "rules",
+    responses((status = 200, body = RulesAccessPolicy))
+)]
+pub(crate) async fn get_rules_access(
+    State(state): State<Arc<AdminState>>,
+    op: Operator,
+) -> AppResult<Json<RulesAccessPolicy>> {
+    op.require(Capability::ViewRules)?;
+    Ok(Json(crate::rules_access::load(&state.db).await?))
+}
+
+/// Update the global and per-user delivery rules access policy for webmail users.
+#[utoipa::path(
+    put,
+    path = "/api/v1/rules/access",
+    tag = "rules",
+    request_body = RulesAccessPolicy,
+    responses((status = 200, body = RulesAccessPolicy))
+)]
+pub(crate) async fn put_rules_access(
+    State(state): State<Arc<AdminState>>,
+    op: Operator,
+    Json(body): Json<RulesAccessPolicy>,
+) -> AppResult<Json<RulesAccessPolicy>> {
+    op.require(Capability::ManageRules)?;
+    audit::run(
+        &state.db,
+        &op,
+        "rules.access.update",
+        "webmail",
+        json!({
+            "default_allowed": body.default_allowed,
+            "override_count": body.overrides.len(),
+        }),
+        async { Ok(Json(crate::rules_access::save(&state.db, &body).await?)) },
+    )
+    .await
+}
 
 /// The rules of a mailbox and whether the panel manages its active script.
 #[derive(Debug, Serialize, ToSchema)]

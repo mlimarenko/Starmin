@@ -437,20 +437,26 @@ export function Compose({
         }}
       >
         <DialogContent
-          className="flex max-h-[94dvh] flex-col overflow-y-auto p-4 sm:max-w-3xl sm:p-6"
+          className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
           showCloseButton={false}
+          onEscapeKeyDown={(event) => {
+            // Radix sees Escape in capture, before the toolbar can return focus to the body.
+            if (event.target instanceof Element && event.target.closest('[data-compose-toolbar]')) {
+              event.preventDefault()
+            }
+          }}
           onInteractOutside={(event) => {
             if (dirty || busy) event.preventDefault()
           }}
         >
-          <DialogHeader>
+          <DialogHeader className="shrink-0 border-b px-5 py-3.5">
             <DialogTitle>{t('personalMail.compose')}</DialogTitle>
             <DialogDescription className="sr-only">
               {t('personalMail.nativeDrafts')}
             </DialogDescription>
           </DialogHeader>
           <form
-            className="flex min-w-0 flex-col gap-4"
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
             onSubmit={(event) => {
               event.preventDefault()
               void submit()
@@ -476,203 +482,236 @@ export function Compose({
                 event.preventDefault()
             }}
           >
-            <div className="grid min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-center gap-2">
-              <Label htmlFor="compose-from">{t('mail.from')}</Label>
-              <Select
-                value={compose.identity_id}
-                disabled={disabled}
-                onValueChange={(id) => update({ ...compose, identity_id: id })}
-              >
-                <SelectTrigger id="compose-from" className="w-full min-w-0">
-                  <SelectValue className="min-w-0 flex-1 text-left">
-                    <span className="truncate" title={selectedSender?.label}>
-                      {selectedSender?.label}
-                    </span>
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent position="popper" align="start" className="max-w-[calc(100vw-2rem)]">
-                  {senders.map((sender) => (
-                    <SelectItem
-                      key={sender.id}
-                      value={sender.id}
-                      className="min-w-0 whitespace-normal [&>span:last-child]:min-w-0"
-                    >
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{sender.label}</span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {identities.isError ? <p role="alert">{formatError(identities.error)}</p> : null}
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              {(['cc', 'bcc'] as const).map((field) => (
-                <Button
-                  key={field}
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-expanded={visibleRecipients[field]}
-                  aria-controls={`compose-${field}-row`}
-                  disabled={disabled}
-                  onClick={() =>
-                    setVisibleRecipients((current) => ({ ...current, [field]: !current[field] }))
-                  }
-                >
-                  {t(`mail.${field}`)}
-                </Button>
-              ))}
-            </div>
-            {(['to', 'cc', 'bcc'] as const).map((field) => (
-              <div
-                key={field}
-                id={`compose-${field}-row`}
-                hidden={field !== 'to' && !visibleRecipients[field]}
-                className={
-                  field !== 'to' && !visibleRecipients[field]
-                    ? 'hidden'
-                    : 'grid min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-center gap-2'
-                }
-              >
-                <Label htmlFor={`compose-${field}`}>{t(`mail.${field}`)}</Label>
-                <Input
-                  id={`compose-${field}`}
-                  disabled={disabled}
-                  value={recipientText[field]}
-                  onChange={(event) => {
-                    setRecipientText((current) => ({ ...current, [field]: event.target.value }))
-                    update({ ...compose, [field]: recipients(event.target.value) })
-                  }}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-describedby="compose-recipient-hint"
-                />
-              </div>
-            ))}
-            <p id="compose-recipient-hint" className="text-xs text-muted-foreground">
-              {t('personalMail.recipientHint')}
-            </p>
-            <div className="grid min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-center gap-2">
-              <Label htmlFor="compose-subject">{t('mail.subject')}</Label>
-              <Input
-                id="compose-subject"
-                disabled={disabled}
-                value={compose.subject}
-                maxLength={998}
-                onChange={(event) => update({ ...compose, subject: event.target.value })}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <Label htmlFor="compose-format">{t('personalMail.format')}</Label>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+              <div className="grid min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-center gap-2">
+                <Label htmlFor="compose-from">{t('mail.from')}</Label>
                 <Select
-                  value={format}
+                  value={compose.identity_id}
                   disabled={disabled}
-                  onValueChange={(value) => chooseFormat(value as BodyFormat)}
+                  onValueChange={(id) => update({ ...compose, identity_id: id })}
                 >
-                  <SelectTrigger id="compose-format" className="w-auto min-w-40">
-                    <SelectValue />
+                  <SelectTrigger id="compose-from" className="w-full min-w-0">
+                    <SelectValue className="min-w-0 flex-1 text-left">
+                      <span className="truncate" title={selectedSender?.label}>
+                        {selectedSender?.label}
+                      </span>
+                    </SelectValue>
                   </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="plain">{t('personalMail.plainText')}</SelectItem>
-                    <SelectItem value="rich">{t('personalMail.richText')}</SelectItem>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    className="max-w-[calc(100vw-2rem)]"
+                  >
+                    {senders.map((sender) => (
+                      <SelectItem
+                        key={sender.id}
+                        value={sender.id}
+                        className="min-w-0 whitespace-normal [&>span:last-child]:min-w-0"
+                      >
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{sender.label}</span>
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
+                {identities.isError ? <p role="alert">{formatError(identities.error)}</p> : null}
               </div>
-              {blocked ? (
-                <div className="flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
-                  <p role="alert" className="text-sm">
-                    {t('personalMail.bodyBlocked')}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={disabled}
-                    onClick={() => setConvert(true)}
-                  >
-                    {t('personalMail.convertToPlain')}
-                  </Button>
-                </div>
-              ) : null}
-              <Label htmlFor="compose-body">{t('personalMail.body')}</Label>
-              <ComposeBody
-                format={format}
-                html={compose.html ?? null}
-                text={compose.text}
-                disabled={disabled}
-                blocked={blocked}
-                onChange={changeBody}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="compose-attachment">{t('mail.attachments')}</Label>
-              <input
-                id="compose-attachment"
-                type="file"
-                className="sr-only"
-                disabled={disabled || uploading}
-                onChange={(event) => {
-                  void attach(event.target.files?.[0])
-                  event.target.value = ''
-                }}
-              />
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                className={`self-start ${disabled || uploading ? 'pointer-events-none opacity-50' : ''}`}
-                aria-disabled={disabled || uploading}
-              >
-                <label
-                  htmlFor="compose-attachment"
-                  className="peer-focus-visible:ring-2 peer-focus-visible:ring-ring cursor-pointer"
+              {(['to', 'cc', 'bcc'] as const).map((field) => (
+                <div
+                  key={field}
+                  id={`compose-${field}-row`}
+                  hidden={field !== 'to' && !visibleRecipients[field]}
+                  className={
+                    field !== 'to' && !visibleRecipients[field]
+                      ? 'hidden'
+                      : 'grid min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-center gap-2'
+                  }
                 >
-                  <Paperclip className="size-4" aria-hidden />
-                  {t('personalMail.addAttachment')}
-                </label>
-              </Button>
-              {uploading ? (
-                <p role="status" className="text-sm text-muted-foreground">
-                  {t('personalMail.uploadingAttachment')}
+                  <Label htmlFor={`compose-${field}`}>{t(`mail.${field}`)}</Label>
+                  {field === 'to' ? (
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <Input
+                        id={`compose-${field}`}
+                        disabled={disabled}
+                        value={recipientText[field]}
+                        onChange={(event) => {
+                          setRecipientText((current) => ({
+                            ...current,
+                            [field]: event.target.value,
+                          }))
+                          update({ ...compose, [field]: recipients(event.target.value) })
+                        }}
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-describedby="compose-recipient-hint"
+                        className="min-w-0 flex-1"
+                      />
+                      {(['cc', 'bcc'] as const).map((extra) => (
+                        <Button
+                          key={extra}
+                          type="button"
+                          variant={visibleRecipients[extra] ? 'secondary' : 'ghost'}
+                          size="sm"
+                          aria-expanded={visibleRecipients[extra]}
+                          aria-controls={`compose-${extra}-row`}
+                          disabled={disabled}
+                          onClick={() =>
+                            setVisibleRecipients((current) => ({
+                              ...current,
+                              [extra]: !current[extra],
+                            }))
+                          }
+                          className="shrink-0 px-2"
+                        >
+                          {t(`mail.${extra}`)}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : (
+                    <Input
+                      id={`compose-${field}`}
+                      disabled={disabled}
+                      value={recipientText[field]}
+                      onChange={(event) => {
+                        setRecipientText((current) => ({ ...current, [field]: event.target.value }))
+                        update({ ...compose, [field]: recipients(event.target.value) })
+                      }}
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-describedby="compose-recipient-hint"
+                    />
+                  )}
+                </div>
+              ))}
+              <p id="compose-recipient-hint" className="text-xs text-muted-foreground">
+                {t('personalMail.recipientHint')}
+              </p>
+              <div className="grid min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-center gap-2">
+                <Label htmlFor="compose-subject">{t('mail.subject')}</Label>
+                <Input
+                  id="compose-subject"
+                  disabled={disabled}
+                  value={compose.subject}
+                  maxLength={998}
+                  onChange={(event) => update({ ...compose, subject: event.target.value })}
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="compose-body">{t('personalMail.body')}</Label>
+                  <div className="flex items-center gap-2">
+                    <Label htmlFor="compose-format" className="text-xs text-muted-foreground">
+                      {t('personalMail.format')}
+                    </Label>
+                    <Select
+                      value={format}
+                      disabled={disabled}
+                      onValueChange={(value) => chooseFormat(value as BodyFormat)}
+                    >
+                      <SelectTrigger id="compose-format" className="w-auto min-w-40">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="plain">{t('personalMail.plainText')}</SelectItem>
+                        <SelectItem value="rich">{t('personalMail.richText')}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                {blocked ? (
+                  <div className="flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
+                    <p role="alert" className="text-sm">
+                      {t('personalMail.bodyBlocked')}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={disabled}
+                      onClick={() => setConvert(true)}
+                    >
+                      {t('personalMail.convertToPlain')}
+                    </Button>
+                  </div>
+                ) : null}
+                <ComposeBody
+                  format={format}
+                  html={compose.html ?? null}
+                  text={compose.text}
+                  disabled={disabled}
+                  blocked={blocked}
+                  onChange={changeBody}
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="compose-attachment">{t('mail.attachments')}</Label>
+                <input
+                  id="compose-attachment"
+                  type="file"
+                  className="sr-only"
+                  disabled={disabled || uploading}
+                  onChange={(event) => {
+                    void attach(event.target.files?.[0])
+                    event.target.value = ''
+                  }}
+                />
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className={`self-start ${disabled || uploading ? 'pointer-events-none opacity-50' : ''}`}
+                  aria-disabled={disabled || uploading}
+                >
+                  <label
+                    htmlFor="compose-attachment"
+                    className="peer-focus-visible:ring-2 peer-focus-visible:ring-ring cursor-pointer"
+                  >
+                    <Paperclip className="size-4" aria-hidden />
+                    {t('personalMail.addAttachment')}
+                  </label>
+                </Button>
+                {uploading ? (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {t('personalMail.uploadingAttachment')}
+                  </p>
+                ) : null}
+                <ul className="flex flex-col gap-1">
+                  {(compose.attachments ?? []).map((file, index) => {
+                    const name = file.name ?? t('personalMail.unnamedAttachment')
+                    return (
+                      <li
+                        key={`${file.blob_id}-${index}`}
+                        className="flex items-center justify-between gap-2 text-sm"
+                      >
+                        <span className="truncate">
+                          {name}
+                          {file.inline ? ` · ${t('personalMail.inlineAttachment')}` : ''}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={disabled}
+                          aria-label={t('personalMail.removeAttachment', { name })}
+                          onClick={() =>
+                            update({
+                              ...compose,
+                              attachments: compose.attachments?.filter((_, i) => i !== index),
+                            })
+                          }
+                        >
+                          {t('personalMail.remove')}
+                        </Button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-col gap-2 border-t bg-card px-5 py-3">
+              {error || saveError ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {error ?? saveError}
                 </p>
               ) : null}
-              <ul className="flex flex-col gap-1">
-                {(compose.attachments ?? []).map((file, index) => {
-                  const name = file.name ?? t('personalMail.unnamedAttachment')
-                  return (
-                    <li
-                      key={`${file.blob_id}-${index}`}
-                      className="flex items-center justify-between gap-2 text-sm"
-                    >
-                      <span className="truncate">
-                        {name}
-                        {file.inline ? ` · ${t('personalMail.inlineAttachment')}` : ''}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={disabled}
-                        aria-label={t('personalMail.removeAttachment', { name })}
-                        onClick={() =>
-                          update({
-                            ...compose,
-                            attachments: compose.attachments?.filter((_, i) => i !== index),
-                          })
-                        }
-                      >
-                        {t('personalMail.remove')}
-                      </Button>
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-            {error || saveError ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error ?? saveError}
-              </p>
-            ) : null}
-            <div className="flex flex-col gap-2 border-t pt-4">
               <p role="status" aria-live="polite" className="text-xs text-muted-foreground">
                 {t(
                   busy && !saving

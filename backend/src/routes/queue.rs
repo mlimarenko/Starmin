@@ -886,6 +886,7 @@ mod tests {
             login_limiter: crate::auth::local::LoginLimiter::default(),
             db,
             settings,
+            release: Arc::new(crate::release::ReleaseMonitor::new()),
         })
     }
 

@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { LANGUAGE_STORAGE_KEY } from '@/i18n'
+import { LANGUAGE_STORAGE_KEY, detectLanguage } from '@/i18n'
 import { I18nProvider } from '@/i18n/provider'
 
 import { USER_PREFERENCES_KEY, usePreferencesMutation } from './preferences-api'
@@ -16,10 +16,11 @@ import { PreferencesPage } from './preferences'
 // The generated SDK is mocked; the real query, cache and page logic run unchanged.
 const sdk = vi.hoisted(() => ({ userPreferencesGet: vi.fn(), userPreferencesPut: vi.fn() }))
 const foldersApi = vi.hoisted(() => ({ listFolders: vi.fn() }))
+const themes = vi.hoisted(() => ({ setTheme: vi.fn() }))
 vi.mock('@/api/user-generated/sdk.gen', () => sdk)
 vi.mock('./mail-api', () => foldersApi)
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: vi.fn() }) }))
+vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: themes.setTheme }) }))
 
 /** Two native folders, one nested, so the picker's ancestry label is observable. */
 const folderList = [
@@ -61,13 +62,27 @@ async function chooseFolder(container: HTMLElement, value: string) {
   await act(async () => option!.click())
 }
 
-/** Locate the save action by its label in either catalogue language. */
-function saveButton(container: HTMLElement): HTMLButtonElement {
-  const found = Array.from(container.querySelectorAll('button')).find((button) =>
-    /^(save preferences|сохранить настройки)$/i.test(button.textContent?.trim() ?? ''),
+function segmentButtons(container: HTMLElement, groupId: string): HTMLButtonElement[] {
+  return Array.from(container.querySelectorAll<HTMLButtonElement>(`#${groupId} [role="radio"]`))
+}
+
+function segmentByLabel(
+  container: HTMLElement,
+  groupId: string,
+  pattern: RegExp,
+): HTMLButtonElement {
+  const found = segmentButtons(container, groupId).find((button) =>
+    pattern.test(button.getAttribute('aria-label') ?? button.textContent ?? ''),
   )
-  if (!found) throw new Error('save button not found')
+  if (!found) throw new Error(`segment ${String(pattern)} not found in #${groupId}`)
   return found
+}
+
+function failure(status: number, code: string) {
+  return {
+    response: { ok: false, status, statusText: 'error' },
+    error: { code, message: code },
+  }
 }
 
 /** Publishes the shared writer's `mutate` so a regression can fire a programmatic locale write. */
@@ -161,6 +176,7 @@ beforeEach(() => {
   sdk.userPreferencesGet.mockReset()
   sdk.userPreferencesPut.mockReset()
   foldersApi.listFolders.mockReset()
+  themes.setTheme.mockReset()
   sdk.userPreferencesGet.mockResolvedValue(ok({ ...stored }))
   sdk.userPreferencesPut.mockImplementation(({ body }) => Promise.resolve(ok(body)))
   foldersApi.listFolders.mockResolvedValue(folderList.map((folder) => ({ ...folder })))
@@ -205,46 +221,48 @@ describe('PreferencesPage', () => {
       await act(async () => root.unmount())
     }
   })
-  it('keeps stored folder and other settings saveable when the optional folder list fails', async () => {
+  it('keeps stored folder and other settings savable when the optional folder list fails', async () => {
     foldersApi.listFolders.mockRejectedValue(new Error('offline'))
     const { container, root } = await mountPage()
     try {
       await waitForStoredFolder(container)
       expect(folderSelect(container)!.textContent).toBe('Saved folder (unavailable)')
       expect(container.textContent).not.toContain('inbox-id')
-      expect(saveButton(container).disabled).toBe(false)
-      await act(async () => saveButton(container).click())
+      const compactBtn = segmentByLabel(container, 'preferences-density', /^comfortable$/i)
+      expect(compactBtn.disabled).toBe(false)
+      await act(async () => compactBtn.click())
       await vi.waitFor(() => expect(sdk.userPreferencesPut).toHaveBeenCalledTimes(1), WAIT)
-      expect(sdk.userPreferencesPut.mock.calls[0][0].body).toEqual(stored)
+      expect(sdk.userPreferencesPut.mock.calls[0][0].body).toEqual({
+        ...stored,
+        density: 'comfortable',
+      })
     } finally {
       await act(async () => root.unmount())
     }
   })
-  it('reads the stored preferences from the shared cache', async () => {
+  it('reads the stored preferences from the shared cache and exposes segmented controls', async () => {
     const { container, root } = await mount()
     try {
       await waitForStoredFolder(container)
       expect(sdk.userPreferencesGet).toHaveBeenCalledTimes(1)
       const locale = container.querySelector('#preferences-locale')
-      expect(locale).not.toBeNull()
+      expect(locale?.getAttribute('role')).toBe('radiogroup')
       // Page data and the shared locale effect settle independently; assert the actual effect.
       await vi.waitFor(() => expect(document.documentElement.lang).toBe('ru'), WAIT)
       // Label keys resolve to strings, never to the catalogue object itself.
       expect(container.textContent).not.toContain('[object Object]')
       expect(locale?.getAttribute('aria-label')).toBeTruthy()
+      expect(container.textContent).not.toMatch(/save preferences|сохранить настройки/i)
     } finally {
       await act(async () => root.unmount())
     }
   })
 
-  it('saves the edited default folder and feeds the shared cache', async () => {
+  it('saves the edited default folder immediately and feeds the shared cache', async () => {
     const { container, root, client } = await mount()
     try {
       await waitForStoredFolder(container)
       await chooseFolder(container, 'archive-id')
-      await act(async () => {
-        saveButton(container).click()
-      })
       await vi.waitFor(() => expect(sdk.userPreferencesPut).toHaveBeenCalledTimes(1), WAIT)
       expect(sdk.userPreferencesPut).toHaveBeenCalledWith({
         body: {
@@ -272,12 +290,64 @@ describe('PreferencesPage', () => {
     try {
       await waitForStoredFolder(container)
       await chooseFolder(container, '__default')
-      await act(async () => {
-        saveButton(container).click()
-      })
       await vi.waitFor(() => expect(sdk.userPreferencesPut).toHaveBeenCalledTimes(1), WAIT)
       const sent = sdk.userPreferencesPut.mock.calls[0][0] as { body: Record<string, unknown> }
       expect(sent.body.default_folder).toBeUndefined()
+    } finally {
+      await act(async () => root.unmount())
+    }
+  })
+
+  it('switches theme, locale, auto detection and rolls back on failed saves', async () => {
+    const { container, root } = await mount()
+    try {
+      await waitForStoredFolder(container)
+      await act(async () => {
+        segmentByLabel(container, 'preferences-theme', /^(light|светлая)$/i).click()
+      })
+      expect(themes.setTheme).toHaveBeenCalledWith('light')
+      await vi.waitFor(
+        () =>
+          expect(sdk.userPreferencesPut).toHaveBeenLastCalledWith({
+            body: { ...stored, theme: 'light' },
+          }),
+        WAIT,
+      )
+
+      await act(async () => {
+        segmentByLabel(container, 'preferences-locale', /^auto|авто/i).click()
+      })
+      const detected = detectLanguage(navigator.language)
+      await vi.waitFor(() => expect(document.documentElement.lang).toBe(detected), WAIT)
+      expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBeNull()
+
+      sdk.userPreferencesPut.mockResolvedValueOnce(failure(502, 'upstream.error'))
+      await act(async () => {
+        segmentByLabel(container, 'preferences-theme', /^(system|как в системе)$/i).click()
+      })
+      await vi.waitFor(() => expect(themes.setTheme).toHaveBeenLastCalledWith('light'), WAIT)
+    } finally {
+      await act(async () => root.unmount())
+    }
+  })
+
+  it('supports arrow-key navigation in segmented controls', async () => {
+    const { container, root } = await mountPage()
+    try {
+      await waitForStoredFolder(container)
+      const pageSizeGroup = container.querySelector<HTMLElement>('#preferences-page-size')!
+      await act(async () => {
+        pageSizeGroup.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
+        )
+      })
+      await vi.waitFor(
+        () =>
+          expect(sdk.userPreferencesPut).toHaveBeenCalledWith({
+            body: { ...stored, messages_per_page: 100 },
+          }),
+        WAIT,
+      )
     } finally {
       await act(async () => root.unmount())
     }
@@ -293,15 +363,15 @@ describe('PreferencesPage', () => {
     )
     const { container, root, client } = await mountPage()
     try {
-      // While the read is pending the form cannot accept changes and Save cannot be pressed.
+      // While the read is pending the form cannot accept changes.
       await vi.waitFor(
         () => expect(client.getQueryState(USER_PREFERENCES_KEY)?.fetchStatus).toBe('fetching'),
         WAIT,
       )
-      expect(saveButton(container).disabled).toBe(true)
+      expect(segmentButtons(container, 'preferences-theme').every((b) => b.disabled)).toBe(true)
       expect(folderSelect(container)!.disabled).toBe(true)
       await act(async () => {
-        saveButton(container).click()
+        segmentByLabel(container, 'preferences-theme', /^light$/i).click()
         await Promise.resolve()
       })
       expect(sdk.userPreferencesPut).not.toHaveBeenCalled()
@@ -311,7 +381,7 @@ describe('PreferencesPage', () => {
         resolveGet(ok({ ...stored }))
       })
       await waitForStoredFolder(container)
-      expect(saveButton(container).disabled).toBe(false)
+      expect(segmentButtons(container, 'preferences-theme').every((b) => !b.disabled)).toBe(true)
       expect(folderSelect(container)!.disabled).toBe(false)
       expect(client.getQueryData(USER_PREFERENCES_KEY)).toEqual({ ...stored })
     } finally {
@@ -320,22 +390,15 @@ describe('PreferencesPage', () => {
   })
 
   it('fails closed on a failed read and never PUTs presentation defaults', async () => {
-    sdk.userPreferencesGet.mockResolvedValue({
-      response: { ok: false, status: 502, statusText: 'error' },
-      error: { code: 'stalwart.unavailable', message: 'unavailable' },
-    })
+    sdk.userPreferencesGet.mockResolvedValue(failure(502, 'stalwart.unavailable'))
     const { container, root, client } = await mountPage()
     try {
       await vi.waitFor(
         () => expect(client.getQueryState(USER_PREFERENCES_KEY)?.status).toBe('error'),
         WAIT,
       )
-      expect(saveButton(container).disabled).toBe(true)
+      expect(segmentButtons(container, 'preferences-theme').every((b) => b.disabled)).toBe(true)
       expect(folderSelect(container)!.disabled).toBe(true)
-      await act(async () => {
-        saveButton(container).click()
-        await Promise.resolve()
-      })
       expect(sdk.userPreferencesPut).not.toHaveBeenCalled()
       // A failed read never seeds the fallback defaults into the shared cache.
       expect(client.getQueryData(USER_PREFERENCES_KEY)).toBeUndefined()
@@ -350,11 +413,7 @@ describe('PreferencesPage', () => {
     const { container, root, client } = await mount()
     try {
       await waitForStoredFolder(container)
-      // Change only the default folder; theme/density/page/locale stay as loaded.
       await chooseFolder(container, 'archive-id')
-      await act(async () => {
-        saveButton(container).click()
-      })
       await vi.waitFor(() => expect(sdk.userPreferencesPut).toHaveBeenCalledTimes(1), WAIT)
       expect(sdk.userPreferencesPut).toHaveBeenCalledWith({
         body: {
@@ -376,7 +435,7 @@ describe('PreferencesPage', () => {
   })
 
   it('serializes a Settings save and a programmatic locale write; the second merges the first', async () => {
-    // Settings saves the folder first (deferred), then the shell fires a locale write.
+    // Settings saves the folder first (deferred), then a programmatic locale write queues.
     sdk.userPreferencesGet.mockResolvedValue(ok({ ...stored }))
     const put = deferredPut()
     sdk.userPreferencesPut.mockImplementation(put.impl)
@@ -384,10 +443,6 @@ describe('PreferencesPage', () => {
     try {
       await waitForStoredFolder(container)
       await chooseFolder(container, 'archive-id')
-      await act(async () => {
-        saveButton(container).click()
-        await Promise.resolve()
-      })
       await vi.waitFor(() => expect(put.bodies.length).toBe(1), WAIT)
 
       // The locale writer fires while the folder save is unresolved: it must queue, not run.
@@ -463,27 +518,39 @@ describe('PreferencesPage', () => {
     }
   })
 
-  it('disables the form and the save control while any writer is in flight or queued', async () => {
+  it('disables the segmented controls and folder picker while any writer is in flight or queued', async () => {
     sdk.userPreferencesGet.mockResolvedValue(ok({ ...stored }))
     const put = deferredPut()
     sdk.userPreferencesPut.mockImplementation(put.impl)
     const { container, root, handle } = await mountTwoWriters()
     try {
       await waitForStoredFolder(container)
-      expect(saveButton(container).disabled).toBe(false)
+      expect(segmentButtons(container, 'preferences-theme').every((b) => !b.disabled)).toBe(true)
       await act(async () => {
         handle.current!.mutate({ locale: 'en' })
         await Promise.resolve()
       })
       await vi.waitFor(() => expect(put.bodies.length).toBe(1), WAIT)
       // Shared busy locks the whole form so no new edit can be entered and lost.
-      await vi.waitFor(() => expect(saveButton(container).disabled).toBe(true), WAIT)
+      await vi.waitFor(
+        () =>
+          expect(segmentButtons(container, 'preferences-theme').every((b) => b.disabled)).toBe(
+            true,
+          ),
+        WAIT,
+      )
       expect(folderSelect(container)!.disabled).toBe(true)
       await act(async () => {
         put.resolvers[0](ok({ ...stored, locale: 'en' }))
         await Promise.resolve()
       })
-      await vi.waitFor(() => expect(saveButton(container).disabled).toBe(false), WAIT)
+      await vi.waitFor(
+        () =>
+          expect(segmentButtons(container, 'preferences-theme').every((b) => !b.disabled)).toBe(
+            true,
+          ),
+        WAIT,
+      )
       expect(folderSelect(container)!.disabled).toBe(false)
     } finally {
       await act(async () => root.unmount())

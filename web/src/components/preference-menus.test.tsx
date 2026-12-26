@@ -4,8 +4,9 @@ import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/i18n/provider'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from './ui/dropdown-menu'
 import { Button } from './ui/button'
-import { LanguageMenu } from './preference-menus'
+import { PreferenceGroup } from './preference-menus'
 import dropdownSource from './ui/dropdown-menu.tsx?raw'
 import selectSource from './ui/select.tsx?raw'
 
@@ -32,14 +33,20 @@ describe('branded interactive colour pairs', () => {
       await act(async () => {
         root.render(
           <I18nProvider>
-            <LanguageMenu
-              value="en"
-              choices={[
-                { code: 'en', label: 'English' },
-                { code: 'ru', label: 'Russian' },
-              ]}
-              onSelect={select}
-            />
+            <DropdownMenu>
+              <DropdownMenuTrigger>Profile</DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <PreferenceGroup
+                  label="Language"
+                  value="en"
+                  choices={[
+                    { code: 'en', label: 'English' },
+                    { code: 'ru', label: 'Russian' },
+                  ]}
+                  onSelect={select}
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
           </I18nProvider>,
         )
       })
@@ -48,14 +55,10 @@ describe('branded interactive colour pairs', () => {
           .querySelector('button')!
           .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
       })
-      const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
       expect(items).toHaveLength(2)
-      for (const item of items) {
-        expect(item.querySelector('span')!.className).not.toMatch(
-          /text-(?:foreground|muted-foreground)/,
-        )
-      }
-      expect(items[0].querySelector('span')!.className).toContain('font-medium')
+      expect(items[0].getAttribute('aria-checked')).toBe('true')
+      expect(items[1].getAttribute('aria-checked')).toBe('false')
       await act(async () => items[1].click())
       expect(select).toHaveBeenCalledExactlyOnceWith('ru')
     } finally {

@@ -64,7 +64,7 @@ exact browser origin.
 
 ## Submitting changes
 
-Open a pull request on [GitHub](https://github.com/mlimarenko/starmin) with the
+Open a pull request on [GitHub](https://github.com/mlimarenko/Starmin) with the
 problem, the change and the checks you ran. Do not include credentials, private
 installation data, session dumps or local environment files. Report suspected
 vulnerabilities privately as described in [Security](SECURITY.md).

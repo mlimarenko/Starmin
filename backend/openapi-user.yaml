@@ -5,7 +5,7 @@ info:
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
-  version: 0.0.4
+  version: 1.0.0
 paths:
   /api/v1/auth/config:
     get:
@@ -921,6 +921,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page_PersonalSummary'
+  /api/v1/mail/messages/bulk:
+    post:
+      tags:
+      - personal mail
+      operationId: user_mail_bulk_change
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkMessageChange'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkMutationResult'
+        '400':
+          description: Bad Request
   /api/v1/mail/messages/{id}:
     get:
       tags:
@@ -1175,6 +1195,19 @@ paths:
                 $ref: '#/components/schemas/Preferences'
         '400':
           description: Bad Request
+  /api/v1/release-update:
+    get:
+      tags:
+      - release
+      summary: Compare the running build with the newest stable public release.
+      operationId: user_release_update
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseUpdate'
   /api/v1/rules:
     get:
       tags:
@@ -1188,6 +1221,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RulesView'
+        '403':
+          description: Forbidden
     put:
       tags:
       - personal rules
@@ -1215,6 +1250,8 @@ paths:
                 $ref: '#/components/schemas/RulesView'
         '400':
           description: Bad Request
+        '403':
+          description: Forbidden
         '409':
           description: Conflict
     delete:
@@ -1225,6 +1262,8 @@ paths:
       responses:
         '204':
           description: No Content
+        '403':
+          description: Forbidden
 components:
   schemas:
     Addr:
@@ -1377,6 +1416,54 @@ components:
     BrandingFaviconUpload:
       type: string
       format: binary
+    BulkMessageChange:
+      type: object
+      required:
+      - action
+      properties:
+        action:
+          $ref: '#/components/schemas/MessageAction'
+        folder:
+          type:
+          - string
+          - 'null'
+        folder_id:
+          type:
+          - string
+          - 'null'
+        ids:
+          type: array
+          items:
+            type: string
+        q:
+          type:
+          - string
+          - 'null'
+        select_all:
+          type: boolean
+      additionalProperties: false
+    BulkMutationResult:
+      type: object
+      required:
+      - matched
+      - changed
+      - failed
+      - truncated
+      properties:
+        changed:
+          type: integer
+          format: int32
+          minimum: 0
+        failed:
+          type: integer
+          format: int32
+          minimum: 0
+        matched:
+          type: integer
+          format: int32
+          minimum: 0
+        truncated:
+          type: boolean
     Calendar:
       type: object
       required:
@@ -2309,6 +2396,27 @@ components:
           format: int32
           minimum: 0
       additionalProperties: false
+    ReleaseStatus:
+      type: string
+      enum:
+      - current
+      - update_available
+      - unavailable
+    ReleaseUpdate:
+      type: object
+      required:
+      - current_version
+      - latest_version
+      - status
+      properties:
+        current_version:
+          type: string
+        latest_version:
+          type:
+          - string
+          - 'null'
+        status:
+          $ref: '#/components/schemas/ReleaseStatus'
     RsvpWrite:
       type: object
       required:
@@ -2463,7 +2571,11 @@ components:
       - username
       - name
       - csrf_token
+      - can_manage_rules
       properties:
+        can_manage_rules:
+          type: boolean
+          description: Whether personal delivery rules are accessible to this user under admin policy.
         csrf_token:
           type: string
           description: Send as X-Mail-CSRF-Token on mutations. Never reuse the operator CSRF token.

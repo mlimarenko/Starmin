@@ -13,7 +13,7 @@ import { ServerDomains } from '@/components/server-domains'
 import { ServerTelemetry } from '@/components/server-telemetry'
 import { ServerTls } from '@/components/server-tls'
 import { ServerCluster } from '@/components/server-cluster'
-import { TabSelect } from '@/components/tab-select'
+import { SectionTabs } from '@/components/section-tabs'
 import { LoadingState } from '@/components/data-state'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
@@ -25,7 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { TabsContent } from '@/components/ui/tabs'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -96,31 +96,17 @@ function ServerPage() {
   return (
     <div className="flex h-full min-w-0 flex-col gap-4">
       <PageHeader title={t('server.title')} description={t('server.subtitle')} />
-      <Tabs
+      <SectionTabs
         value={tab}
         onValueChange={(value) => {
           void navigate({ search: { tab: parseTab(value) } })
         }}
         className="min-h-0 flex-1"
+
+        wide
+        label={t('server.tabsLabel')}
+        items={TABS.map((name) => ({ value: name, label: t('server.tabs.' + name) }))}
       >
-        <TabSelect
-          className="min-[1400px]:hidden"
-          value={tab}
-          onValueChange={(value) => {
-            void navigate({ search: { tab: parseTab(value) } })
-          }}
-          label={t('server.tabsLabel')}
-          items={TABS.map((name) => ({ value: name, label: t('server.tabs.' + name) }))}
-        />
-        <div className="hidden min-[1400px]:block">
-          <TabsList aria-label={t('server.title')}>
-            {TABS.map((name) => (
-              <TabsTrigger key={name} value={name}>
-                {t('server.tabs.' + name)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
         <TabsContent value="settings" forceMount className="min-w-0 data-[state=inactive]:hidden">
           <div className="flex min-w-0 flex-col gap-4">
             <p className="text-sm text-muted-foreground">{t('server.activationHint')}</p>
@@ -225,7 +211,7 @@ function ServerPage() {
             {settings.data ? <ServerListeners data={settings.data} /> : null}
           </div>
         </TabsContent>
-      </Tabs>
+      </SectionTabs>
       <AlertDialog
         open={blocker.status === 'blocked'}
         onOpenChange={(open) => {

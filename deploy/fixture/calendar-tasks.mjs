@@ -115,7 +115,7 @@ function nativeResult(result, user) {
 function recurrenceMatches(rule) {
   if (rule === null || typeof rule !== "object" || Array.isArray(rule))
     return false;
-  const keys = Object.keys(rule).sort();
+  const keys = Object.keys(rule).sort((left, right) => left.localeCompare(right));
   return (
     keys.length === 2 &&
     keys[0] === "count" &&

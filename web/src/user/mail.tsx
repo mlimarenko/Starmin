@@ -28,8 +28,11 @@ import {
   ShieldAlert,
   Star,
   Trash2,
+  X,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -70,8 +73,10 @@ import { SearchInput } from '@/components/search-input'
 import { Pagination } from '@/components/pagination'
 import { useI18n } from '@/i18n/provider'
 import { formatAddressList, formatBytes, formatDateTime } from '@/lib/format'
+import { buildMailSrcDoc } from '@/lib/mail-html'
 import { Compose as MailComposer } from './compose'
 import {
+  bulkChangeMessages,
   changeMessage,
   createFolder,
   deleteFolder,
@@ -87,8 +92,13 @@ import {
   renameFolder,
   replyMessage,
 } from './mail-api'
-import type { Compose, Folder, MessageChange, PersonalMessage } from './mail-api'
-import { buildFolderForest, folderPathLabel, localizedFolders } from './mail-folder-tree'
+import type { BulkMessageChange, Compose, Folder, MessageChange, PersonalMessage } from './mail-api'
+import {
+  buildFolderForest,
+  folderPathLabel,
+  localizedFolders,
+  sortFoldersByRole,
+} from './mail-folder-tree'
 import type { FolderNode } from './mail-folder-tree'
 import { useUserPreferences } from './preferences-api'
 import { CalendarInvitationImport } from './calendar-invitation-import'
@@ -114,28 +124,42 @@ function MailAction({
   )
 }
 
-function MailBody({ message, remote }: { message: PersonalMessage; remote: boolean }) {
+function MailBody({
+  message,
+  remote,
+  fullHeight = false,
+}: {
+  message: PersonalMessage
+  remote: boolean
+  fullHeight?: boolean
+}) {
   const { t } = useI18n()
   const policy = `default-src 'none'; img-src 'self' ${remote ? 'https:' : ''}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`
   return (
-    <article className="flex min-w-0 flex-col gap-4">
-      <header className="flex flex-col gap-2">
-        <h2 className="break-words text-lg font-semibold">
+    <article className={`flex min-w-0 flex-col gap-3${fullHeight ? ' min-h-0 flex-1' : ''}`}>
+      <header className="flex shrink-0 flex-col gap-1.5">
+        <h2 className="break-words text-lg font-semibold leading-snug">
           {message.subject ?? t('mail.noSubject')}
         </h2>
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-sm">
-          <dt className="text-muted-foreground">{t('mail.from')}</dt>
-          <dd className="break-words">{formatAddressList(message.from)}</dd>
-          <dt className="text-muted-foreground">{t('mail.to')}</dt>
-          <dd className="break-words">{formatAddressList(message.to)}</dd>
+        <dl className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <dt className="shrink-0 text-muted-foreground">{t('mail.from')}</dt>
+            <dd className="min-w-0 break-words">{formatAddressList(message.from)}</dd>
+          </div>
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <dt className="shrink-0 text-muted-foreground">{t('mail.to')}</dt>
+            <dd className="min-w-0 break-words">{formatAddressList(message.to)}</dd>
+          </div>
           {message.cc.length ? (
-            <>
-              <dt className="text-muted-foreground">{t('mail.cc')}</dt>
-              <dd className="break-words">{formatAddressList(message.cc)}</dd>
-            </>
+            <div className="flex min-w-0 items-baseline gap-1.5">
+              <dt className="shrink-0 text-muted-foreground">{t('mail.cc')}</dt>
+              <dd className="min-w-0 break-words">{formatAddressList(message.cc)}</dd>
+            </div>
           ) : null}
-          <dt className="text-muted-foreground">{t('mail.received')}</dt>
-          <dd>{formatDateTime(message.received_at)}</dd>
+          <div className="flex min-w-0 items-baseline gap-1.5 lg:ml-auto">
+            <dt className="shrink-0 text-muted-foreground">{t('mail.received')}</dt>
+            <dd className="whitespace-nowrap">{formatDateTime(message.received_at)}</dd>
+          </div>
         </dl>
       </header>
       {message.html_body ? (
@@ -143,16 +167,26 @@ function MailBody({ message, remote }: { message: PersonalMessage; remote: boole
           title={t('mail.htmlBody')}
           sandbox="allow-same-origin allow-popups"
           referrerPolicy="no-referrer"
-          className="min-h-80 w-full rounded-md border bg-background"
-          srcDoc={`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"></head><body>${message.html_body}</body></html>`}
+          className={
+            fullHeight
+              ? 'min-h-[60dvh] w-full flex-1 rounded-md border bg-white lg:min-h-80'
+              : 'min-h-[28rem] w-full rounded-md border bg-white'
+          }
+          srcDoc={buildMailSrcDoc(message.html_body, policy)}
         />
       ) : (
-        <pre className="whitespace-pre-wrap break-words font-sans text-sm">
+        <pre
+          className={
+            fullHeight
+              ? 'min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words font-sans text-sm'
+              : 'whitespace-pre-wrap break-words font-sans text-sm'
+          }
+        >
           {message.text_body ?? t('mail.noBody')}
         </pre>
       )}
       {message.attachments.length ? (
-        <section className="flex flex-col gap-2">
+        <section className="flex shrink-0 flex-col gap-2">
           <h3 className="text-sm font-medium">{t('mail.attachments')}</h3>
           <ul className="flex flex-col gap-2">
             {message.attachments.map((part) => (
@@ -178,7 +212,7 @@ function MailBody({ message, remote }: { message: PersonalMessage; remote: boole
         </section>
       ) : null}
       <a
-        className="text-sm text-primary underline underline-offset-4"
+        className="shrink-0 self-start text-sm text-primary underline underline-offset-4"
         href={rawUrl(message.id)}
         download
       >
@@ -422,10 +456,23 @@ export function MailPage() {
   const [error, setError] = useState<string | null>(null)
   const [composer, setComposer] = useState<{ initial: Compose; draftId?: string } | null>(null)
   const [editingFolder, setEditingFolder] = useState<Folder | null | undefined>(undefined)
-  const [confirm, setConfirm] = useState<'message' | 'folder' | null>(null)
+  const [confirm, setConfirm] = useState<'message' | 'bulk-delete' | 'folder' | null>(null)
   const [destination, setDestination] = useState('')
-  const [filing, setFiling] = useState<'move' | 'copy' | null>(null)
+  const [filing, setFiling] = useState<{
+    scope: 'single' | 'bulk'
+    action: 'move' | 'copy'
+  } | null>(null)
   const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<string>>(new Set())
+  const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [selectAllMatching, setSelectAllMatching] = useState(false)
+  const [anchorId, setAnchorId] = useState<string | null>(null)
+
+  function clearBulkSelection() {
+    setCheckedIds(new Set())
+    setSelectAllMatching(false)
+    setAnchorId(null)
+  }
+
   // A changed default applies once; later manual folder choices remain authoritative.
   // Page-size changes reset pagination without overriding the chosen folder.
   if (appliedDefaults.perPage !== perPage || appliedDefaults.defaultFolder !== defaultFolder) {
@@ -434,6 +481,7 @@ export function MailPage() {
     setSelected(null)
     setShowThread(false)
     setRemoteFor(null)
+    clearBulkSelection()
     if (appliedDefaults.defaultFolder !== defaultFolder) setChosenFolder(null)
   }
   const folderId =
@@ -451,7 +499,7 @@ export function MailPage() {
   }, [folderId])
   const folder = folders.data?.find((folder) => folder.id === folderId)
   const forest = useMemo(
-    () => buildFolderForest(localizedFolders(folders.data ?? [], t)),
+    () => buildFolderForest(localizedFolders(sortFoldersByRole(folders.data ?? []), t)),
     [folders.data, t],
   )
   const matchingForest = useMemo(() => {
@@ -482,6 +530,13 @@ export function MailPage() {
       listMessages({ folder: folderId, q: query || undefined, page, per_page: perPage }),
     enabled: !!folderId,
   })
+  const pageItems = useMemo(() => messages.data?.items ?? [], [messages.data?.items])
+  const pageIds = useMemo(() => pageItems.map((item) => item.id), [pageItems])
+  const totalMessages = messages.data?.total ?? 0
+  const selectedOnPage = pageIds.filter((id) => checkedIds.has(id))
+  const allOnPage = pageIds.length > 0 && selectedOnPage.length === pageIds.length
+  const someOnPage = !allOnPage && selectedOnPage.length > 0
+  const bulkSelectedCount = selectAllMatching ? totalMessages : checkedIds.size
   const message = useQuery({
     queryKey: ['mail-user', 'mail', 'message', selected, remoteFor === selected],
     queryFn: () => getMessage(selected!, remoteFor === selected),
@@ -520,6 +575,7 @@ export function MailPage() {
     setRemoteFor(null)
     setDestination('')
     setError(null)
+    clearBulkSelection()
   }
   function toggleFolder(id: string) {
     setCollapsedFolders((current) => {
@@ -589,6 +645,88 @@ export function MailPage() {
     setFiling(null)
   }
 
+  function selectRange(targetId: string) {
+    const end = pageIds.indexOf(targetId)
+    const start = anchorId ? pageIds.indexOf(anchorId) : -1
+    if (start >= 0 && end >= 0) {
+      const [from, to] = start <= end ? [start, end] : [end, start]
+      setCheckedIds((current) => {
+        const next = new Set(selectAllMatching ? pageIds : current)
+        for (let index = from; index <= to; index++) next.add(pageIds[index])
+        return next
+      })
+    } else {
+      setCheckedIds((current) => {
+        const next = new Set(selectAllMatching ? pageIds : current)
+        next.add(targetId)
+        return next
+      })
+    }
+    setSelectAllMatching(false)
+    setAnchorId(targetId)
+  }
+
+  function toggleChecked(id: string, shiftKey = false) {
+    if (shiftKey) {
+      selectRange(id)
+      return
+    }
+    setCheckedIds((current) => {
+      const next = new Set(selectAllMatching ? pageIds : current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+    setSelectAllMatching(false)
+    setAnchorId(id)
+  }
+
+  function toggleSelectAllPage(forceChecked?: boolean) {
+    const nextChecked = forceChecked ?? !allOnPage
+    if (nextChecked) {
+      setCheckedIds(new Set(pageIds))
+      setSelectAllMatching(false)
+      setAnchorId(pageIds[0] ?? null)
+    } else {
+      clearBulkSelection()
+    }
+  }
+
+  useEffect(() => {
+    function isEditableTarget(target: EventTarget | null) {
+      if (!(target instanceof HTMLElement)) return false
+      if (target.isContentEditable) return true
+      const tag = target.tagName
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+    }
+
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (composer !== null || confirm !== null || filing !== null || editingFolder !== undefined) {
+        return
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'a'
+      ) {
+        if (isEditableTarget(event.target) || pageIds.length === 0) return
+        event.preventDefault()
+        setCheckedIds(new Set(pageIds))
+        setSelectAllMatching(false)
+        setAnchorId(pageIds[0] ?? null)
+        return
+      }
+      if (event.key === 'Escape' && (checkedIds.size > 0 || selectAllMatching)) {
+        if (isEditableTarget(event.target)) return
+        clearBulkSelection()
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [checkedIds.size, composer, confirm, editingFolder, filing, pageIds, selectAllMatching])
+
   async function mutate(body: MessageChange) {
     if (!selected || busy) return false
     setBusy(true)
@@ -601,6 +739,48 @@ export function MailPage() {
       return true
     } catch (cause) {
       setError(formatError(cause))
+      return false
+    } finally {
+      setBusy(false)
+      setConfirm(null)
+    }
+  }
+
+  async function mutateBulk(body: Pick<BulkMessageChange, 'action' | 'folder_id'>) {
+    if (busy || bulkSelectedCount === 0) return false
+    const removing = ['move', 'archive', 'junk', 'trash', 'delete'].includes(body.action)
+    const activeRemoved =
+      removing && selected !== null && (selectAllMatching || checkedIds.has(selected))
+    setBusy(true)
+    setError(null)
+    try {
+      const payload: BulkMessageChange = selectAllMatching
+        ? { ...body, select_all: true, folder: folderId, q: query || undefined }
+        : { ...body, ids: [...checkedIds] }
+      const result = await bulkChangeMessages(payload)
+      refresh()
+      clearBulkSelection()
+      if (activeRemoved) setSelected((current) => (current === selected ? null : current))
+      if (result.failed > 0) {
+        toast.warning(
+          t(result.truncated ? 'personalMail.bulkPartialTruncated' : 'personalMail.bulkPartial', {
+            changed: result.changed,
+            failed: result.failed,
+          }),
+        )
+      } else {
+        toast.success(
+          t(result.truncated ? 'personalMail.bulkAppliedTruncated' : 'personalMail.bulkApplied', {
+            changed: result.changed,
+            matched: result.matched,
+          }),
+        )
+      }
+      return true
+    } catch (cause) {
+      const msg = formatError(cause)
+      setError(msg)
+      toast.error(msg)
       return false
     } finally {
       setBusy(false)
@@ -657,6 +837,7 @@ export function MailPage() {
         setDestination('')
         setShowThread(false)
         setRemoteFor(null)
+        clearBulkSelection()
       }
       refresh()
     } catch (cause) {
@@ -765,8 +946,143 @@ export function MailPage() {
                 setSearch(value)
                 setPage(0)
                 setSelected(null)
+                clearBulkSelection()
               }}
             />
+            {messages.data?.items.length ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 px-2.5 py-1.5">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    checked={
+                      selectAllMatching || allOnPage ? true : someOnPage ? 'indeterminate' : false
+                    }
+                    disabled={busy || pageIds.length === 0}
+                    aria-label={t('personalMail.selectAllOnPage')}
+                    onCheckedChange={(checked) => toggleSelectAllPage(checked === true)}
+                  />
+                  {bulkSelectedCount > 0 ? (
+                    <span className="text-xs font-medium text-foreground">
+                      {t(
+                        selectAllMatching
+                          ? 'personalMail.selectedAllMatching'
+                          : 'personalMail.selectedCount',
+                        { count: bulkSelectedCount },
+                      )}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy || pageIds.length === 0}
+                      onClick={() => toggleSelectAllPage(true)}
+                      className="text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      {t('personalMail.selectAllOnPage')}
+                    </button>
+                  )}
+                </div>
+                {bulkSelectedCount > 0 ? (
+                  <TooltipProvider>
+                    <div className="flex flex-wrap items-center gap-0.5">
+                      <MailAction
+                        label={t('personalMail.markRead')}
+                        disabled={busy}
+                        onClick={() => void mutateBulk({ action: 'seen' })}
+                      >
+                        <MailOpen aria-hidden className="size-4" />
+                      </MailAction>
+                      <MailAction
+                        label={t('personalMail.markUnread')}
+                        disabled={busy}
+                        onClick={() => void mutateBulk({ action: 'unseen' })}
+                      >
+                        <Mail aria-hidden className="size-4" />
+                      </MailAction>
+                      <MailAction
+                        label={t('personalMail.star')}
+                        disabled={busy}
+                        onClick={() => void mutateBulk({ action: 'star' })}
+                      >
+                        <Star aria-hidden className="size-4" />
+                      </MailAction>
+                      <MailAction
+                        label={t('personalMail.archive')}
+                        disabled={busy}
+                        onClick={() => void mutateBulk({ action: 'archive' })}
+                      >
+                        <Archive aria-hidden className="size-4" />
+                      </MailAction>
+                      <MailAction
+                        label={t('personalMail.move')}
+                        disabled={busy}
+                        onClick={() => {
+                          setDestination('')
+                          setError(null)
+                          setFiling({ scope: 'bulk', action: 'move' })
+                        }}
+                      >
+                        <FolderInput aria-hidden className="size-4" />
+                      </MailAction>
+                      <MailAction
+                        label={t('personalMail.junk')}
+                        disabled={busy}
+                        onClick={() => void mutateBulk({ action: 'junk' })}
+                      >
+                        <ShieldAlert aria-hidden className="size-4" />
+                      </MailAction>
+                      <MailAction
+                        label={t(
+                          folder?.role === 'trash'
+                            ? 'personalMail.deleteForever'
+                            : 'personalMail.trash',
+                        )}
+                        disabled={busy}
+                        onClick={() => {
+                          if (folder?.role === 'trash') setConfirm('bulk-delete')
+                          else void mutateBulk({ action: 'trash' })
+                        }}
+                      >
+                        <Trash2 aria-hidden className="size-4" />
+                      </MailAction>
+                      <MailAction
+                        label={t('personalMail.clearSelection')}
+                        disabled={busy}
+                        onClick={clearBulkSelection}
+                      >
+                        <X aria-hidden className="size-4" />
+                      </MailAction>
+                    </div>
+                  </TooltipProvider>
+                ) : null}
+              </div>
+            ) : null}
+            {allOnPage && !selectAllMatching && totalMessages > pageIds.length ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-1.5 text-xs">
+                <span>{t('personalMail.pageSelectedNotice', { pageCount: pageIds.length })}</span>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-xs"
+                  onClick={() => setSelectAllMatching(true)}
+                >
+                  {t('personalMail.selectAllMatching', { count: totalMessages })}
+                </Button>
+              </div>
+            ) : null}
+            {selectAllMatching && totalMessages > 1000 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
+                <span>{t('personalMail.allSelectedLimitNotice', { total: totalMessages })}</span>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-xs"
+                  onClick={clearBulkSelection}
+                >
+                  {t('personalMail.clearSelection')}
+                </Button>
+              </div>
+            ) : null}
             {messages.isLoading ? (
               <LoadingState rows={6} />
             ) : messages.isError ? (
@@ -774,34 +1090,80 @@ export function MailPage() {
             ) : messages.data?.items.length ? (
               <>
                 <ul className="min-w-0 max-h-[65dvh] overflow-y-auto rounded-md border lg:min-h-0 lg:max-h-none lg:flex-1">
-                  {messages.data.items.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        ref={(node) => {
-                          if (node) messageButtons.current.set(item.id, node)
-                          else messageButtons.current.delete(item.id)
-                        }}
-                        aria-current={selected === item.id ? 'true' : undefined}
-                        onClick={() => selectMessage(item.id)}
-                        className={`flex w-full min-w-0 flex-col border-b border-l-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${preferences.density === 'compact' ? 'gap-0.5 px-2 py-1' : 'gap-2 p-4'} ${selected === item.id ? 'border-l-primary bg-primary/10' : 'border-l-transparent'}`}
+                  {messages.data.items.map((item) => {
+                    const isChecked = selectAllMatching || checkedIds.has(item.id)
+                    return (
+                      <li
+                        key={item.id}
+                        className={`flex items-start border-b border-l-2 transition-colors hover:bg-muted ${
+                          selected === item.id || isChecked
+                            ? 'border-l-primary bg-primary/10'
+                            : 'border-l-transparent'
+                        }`}
                       >
-                        <span
-                          className={`flex items-center gap-2 ${item.seen ? '' : 'font-semibold'}`}
+                        <div
+                          className={`flex shrink-0 items-center ${
+                            preferences.density === 'compact' ? 'px-2 py-2' : 'pt-4 pl-3'
+                          }`}
                         >
-                          {item.starred ? (
-                            <Star aria-hidden className="size-3 shrink-0 fill-current" />
-                          ) : null}
-                          <span className="truncate">{formatAddressList(item.from)}</span>
-                        </span>
-                        <span className="truncate">{item.subject ?? t('mail.noSubject')}</span>
-                        <span className="truncate text-foreground/80">{item.preview}</span>
-                        <time className="text-xs text-foreground/80">
-                          {formatDateTime(item.received_at)}
-                        </time>
-                      </button>
-                    </li>
-                  ))}
+                          <Checkbox
+                            checked={isChecked}
+                            disabled={busy}
+                            aria-label={t('personalMail.selectMessage', {
+                              subject: item.subject ?? t('mail.noSubject'),
+                            })}
+                            onClick={(event) => {
+                              if (event.shiftKey) {
+                                event.preventDefault()
+                                selectRange(item.id)
+                              }
+                            }}
+                            onCheckedChange={() => toggleChecked(item.id)}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          ref={(node) => {
+                            if (node) messageButtons.current.set(item.id, node)
+                            else messageButtons.current.delete(item.id)
+                          }}
+                          aria-current={selected === item.id ? 'true' : undefined}
+                          onClick={(event) => {
+                            if (event.shiftKey) {
+                              event.preventDefault()
+                              selectRange(item.id)
+                              return
+                            }
+                            if (event.ctrlKey || event.metaKey) {
+                              event.preventDefault()
+                              toggleChecked(item.id)
+                              return
+                            }
+                            selectMessage(item.id)
+                          }}
+                          className={`flex min-w-0 flex-1 flex-col text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${
+                            preferences.density === 'compact'
+                              ? 'gap-0.5 px-2 py-1'
+                              : 'gap-2 py-4 pr-4 pl-3'
+                          }`}
+                        >
+                          <span
+                            className={`flex items-center gap-2 ${item.seen ? '' : 'font-semibold'}`}
+                          >
+                            {item.starred ? (
+                              <Star aria-hidden className="size-3 shrink-0 fill-current" />
+                            ) : null}
+                            <span className="truncate">{formatAddressList(item.from)}</span>
+                          </span>
+                          <span className="truncate">{item.subject ?? t('mail.noSubject')}</span>
+                          <span className="truncate text-foreground/80">{item.preview}</span>
+                          <time className="text-xs text-foreground/80">
+                            {formatDateTime(item.received_at)}
+                          </time>
+                        </button>
+                      </li>
+                    )
+                  })}
                 </ul>
                 <Pagination
                   page={page}
@@ -846,7 +1208,7 @@ export function MailPage() {
                     <TooltipProvider>
                       <div
                         role="group"
-                        className="flex flex-wrap items-center gap-1 rounded-md border bg-muted/30 p-1"
+                        className="flex shrink-0 flex-wrap items-center gap-1 rounded-md border bg-muted/30 p-1"
                         aria-label={t('personalMail.messageActions')}
                       >
                         <Button
@@ -943,7 +1305,7 @@ export function MailPage() {
                             <DropdownMenuItem
                               onSelect={() => {
                                 setDestination('')
-                                setFiling('move')
+                                setFiling({ scope: 'single', action: 'move' })
                               }}
                             >
                               <FolderInput aria-hidden />
@@ -952,7 +1314,7 @@ export function MailPage() {
                             <DropdownMenuItem
                               onSelect={() => {
                                 setDestination('')
-                                setFiling('copy')
+                                setFiling({ scope: 'single', action: 'copy' })
                               }}
                             >
                               <Copy aria-hidden />
@@ -984,7 +1346,7 @@ export function MailPage() {
                       </div>
                     </TooltipProvider>
                     {!showThread && current.html_body && remoteFor !== selected ? (
-                      <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
                         <span className="min-w-0 flex-1">{t('personalMail.remoteImagesHint')}</span>
                         <Button variant="outline" size="sm" onClick={() => setRemoteFor(selected)}>
                           {t('personalMail.loadRemote')}
@@ -1004,7 +1366,7 @@ export function MailPage() {
                         </div>
                       )
                     ) : (
-                      <MailBody message={current} remote={remoteFor === selected} />
+                      <MailBody message={current} remote={remoteFor === selected} fullHeight />
                     )}
                   </>
                 ) : null}
@@ -1014,7 +1376,7 @@ export function MailPage() {
         }
       />
       <Dialog
-        open={filing !== null && selected !== null}
+        open={filing !== null && (filing.scope === 'bulk' || selected !== null)}
         onOpenChange={(open) => {
           if (!open && !busy) setFiling(null)
         }}
@@ -1022,7 +1384,7 @@ export function MailPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {t(filing === 'copy' ? 'personalMail.copy' : 'personalMail.move')}
+              {t(filing?.action === 'copy' ? 'personalMail.copy' : 'personalMail.move')}
             </DialogTitle>
             <DialogDescription>{t('personalMail.chooseFolder')}</DialogDescription>
           </DialogHeader>
@@ -1050,13 +1412,17 @@ export function MailPage() {
             <Button
               disabled={busy || !destination}
               onClick={() => {
-                if (filing)
-                  void mutate({ action: filing, folder_id: destination }).then((saved) => {
-                    if (saved) setFiling(null)
-                  })
+                if (!filing) return
+                const run =
+                  filing.scope === 'bulk'
+                    ? mutateBulk({ action: filing.action, folder_id: destination })
+                    : mutate({ action: filing.action, folder_id: destination })
+                void run.then((saved) => {
+                  if (saved) setFiling(null)
+                })
               }}
             >
-              {t(filing === 'copy' ? 'personalMail.copy' : 'personalMail.move')}
+              {t(filing?.action === 'copy' ? 'personalMail.copy' : 'personalMail.move')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1095,14 +1461,20 @@ export function MailPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t(confirm === 'folder' ? 'personalMail.deleteFolder' : 'personalMail.deleteForever')}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
               {t(
                 confirm === 'folder'
-                  ? 'personalMail.deleteFolderWarning'
-                  : 'personalMail.deleteWarning',
+                  ? 'personalMail.deleteFolder'
+                  : confirm === 'bulk-delete'
+                    ? 'personalMail.bulkDeleteForever'
+                    : 'personalMail.deleteForever',
               )}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirm === 'folder'
+                ? t('personalMail.deleteFolderWarning')
+                : confirm === 'bulk-delete'
+                  ? t('personalMail.bulkDeleteWarning', { count: bulkSelectedCount })
+                  : t('personalMail.deleteWarning')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1113,6 +1485,7 @@ export function MailPage() {
               onClick={(event) => {
                 event.preventDefault()
                 if (confirm === 'folder') void removeFolder()
+                else if (confirm === 'bulk-delete') void mutateBulk({ action: 'delete' })
                 else void mutate({ action: 'delete' })
               }}
             >

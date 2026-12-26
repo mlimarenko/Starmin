@@ -213,7 +213,7 @@ fn file(count: usize) -> Vec<u8> {
 #[tokio::test]
 async fn native_import_bulk_preserves_metadata_and_reports_partial_creation() {
     let fixture = Fixture {
-        parsed: VecDeque::from([Some(card("first")), Some(card("second"))]),
+        parsed: VecDeque::from([Some(json!([card("first")])), Some(json!([card("second")]))]),
         reject_index: Some("1".into()),
         ..Fixture::default()
     };
@@ -242,7 +242,11 @@ async fn native_import_bulk_preserves_metadata_and_reports_partial_creation() {
 #[tokio::test]
 async fn native_import_invalid_card_and_duplicate_uid_are_not_successes() {
     let fixture = Fixture {
-        parsed: VecDeque::from([Some(card("same")), None, Some(card("same"))]),
+        parsed: VecDeque::from([
+            Some(json!([card("same")])),
+            None,
+            Some(json!([card("same")])),
+        ]),
         ..Fixture::default()
     };
     let (jmap, _, server) = setup(fixture).await;
@@ -263,7 +267,7 @@ async fn native_import_invalid_card_and_duplicate_uid_are_not_successes() {
 async fn native_import_missing_ack_and_readback_report_uncertain_without_retry() {
     for missing_readback in [false, true] {
         let fixture = Fixture {
-            parsed: VecDeque::from([Some(card("uid"))]),
+            parsed: VecDeque::from([Some(json!([card("uid")]))]),
             acknowledgement: if missing_readback {
                 Acknowledgement::ReadbackMissing
             } else {
@@ -345,7 +349,7 @@ async fn native_import_rejects_invalid_book_id_before_any_native_call() {
 #[tokio::test]
 async fn native_import_accepts_exactly_the_decoded_byte_boundary() {
     let fixture = Fixture {
-        parsed: VecDeque::from([Some(card("uid"))]),
+        parsed: VecDeque::from([Some(json!([card("uid")]))]),
         ..Fixture::default()
     };
     let (jmap, _, server) = setup(fixture).await;
@@ -434,7 +438,7 @@ fn export_fixture(uid: &str, book_count: usize, card_data: &[&str]) -> Fixture {
         let item = if data.is_empty() {
             String::new()
         } else {
-            fixture.parsed.push_back(Some(card(uid)));
+            fixture.parsed.push_back(Some(json!([card(uid)])));
             response(
                 &format!("{book}native.vcf"),
                 &format!(
@@ -518,7 +522,7 @@ async fn native_export_rejects_ambiguous_and_wrong_uid_cards() {
     );
     server.abort();
     let mut fixture = export_fixture("uid", 1, &[data]);
-    fixture.parsed = VecDeque::from([Some(card("other"))]);
+    fixture.parsed = VecDeque::from([Some(json!([card("other")]))]);
     let (jmap, _, server) = setup(fixture).await;
     assert_eq!(
         export(&jmap, "contact").await.unwrap_err().code(),
@@ -755,6 +759,67 @@ async fn native_export_requires_nonempty_readback_snapshot_state() {
                 .filter(|request| request["methodCalls"][0][0] == "ContactCard/get")
                 .count(),
             2
+        );
+        server.abort();
+    }
+}
+
+fn full_name_only_card(uid: &str) -> Value {
+    json!({
+        "@type": "Card",
+        "version": "1.0",
+        "uid": uid,
+        "kind": "individual",
+        "name": {"full": "Full Name Only"},
+        "emails": {},
+        "phones": {},
+    })
+}
+
+fn full_name_only_export_fixture(data: &str, parsed: Value) -> Fixture {
+    let mut fixture = export_fixture("full-name-only", 1, &[data]);
+    let mut owned = full_name_only_card("full-name-only");
+    owned["id"] = json!("contact");
+    owned["addressBookIds"] = json!({"book": true});
+    fixture.cards.insert("contact".into(), owned);
+    fixture.parsed = VecDeque::from([Some(parsed)]);
+    fixture
+}
+
+#[tokio::test]
+async fn native_export_decodes_full_name_only_card_array_and_checks_uid() {
+    let data = "BEGIN:VCARD\nVERSION:4.0\nUID:full-name-only\nFN:Full Name Only\nEND:VCARD\n";
+    let (jmap, _, server) = setup(full_name_only_export_fixture(
+        data,
+        json!([full_name_only_card("full-name-only")]),
+    ))
+    .await;
+    assert_eq!(export(&jmap, "contact").await.unwrap(), data.as_bytes());
+    server.abort();
+
+    let (jmap, _, server) = setup(full_name_only_export_fixture(
+        data,
+        json!([full_name_only_card("other-uid")]),
+    ))
+    .await;
+    assert_eq!(
+        export(&jmap, "contact").await.unwrap_err().code(),
+        "stalwart.unavailable"
+    );
+    server.abort();
+
+    for malformed in [
+        json!([]),
+        json!([card("uid"), card("uid")]),
+        card("uid"),
+        json!([42]),
+    ] {
+        let mut fixture = export_fixture("uid", 1, &[data]);
+        fixture.parsed = VecDeque::from([Some(malformed)]);
+        let (jmap, _, server) = setup(fixture).await;
+        assert_eq!(
+            export(&jmap, "contact").await.unwrap_err().code(),
+            "contact.import_invalid"
         );
         server.abort();
     }

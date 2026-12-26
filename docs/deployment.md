@@ -14,11 +14,11 @@ Run this in an interactive terminal with Bash, curl and GNU tar. The installer
 downloads the tagged release into a new `starmin/` directory:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mlimarenko/starmin/v0.0.4/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.0.0/install.sh | bash
 ```
 
 Run subsequent Compose commands inside `starmin/`. If you already unpacked the
-[release archive](https://github.com/mlimarenko/starmin/releases), run
+[release archive](https://github.com/mlimarenko/Starmin/releases), run
 `bash install.sh` there instead.
 
 The installer asks for the Stalwart address, the service account login and
@@ -56,6 +56,14 @@ Personal webmail also needs a native OAuth client in Stalwart. Set
 `STARMIN__USER__AUTH__*` block in `.env`, and apply the settings with
 `docker compose up -d`; see
 [authentication prerequisites](webmail.md#authentication-prerequisites).
+
+## Release checks
+
+The footer shows the installed version and links to a newer stable release
+when one is available. Both interfaces share a server-side check of the
+public Starmin release on `api.github.com` over HTTPS. The request sends no
+account or mailbox data. If outbound HTTPS is blocked, the installed version
+stays visible and both interfaces continue to work.
 
 ## Where to open Starmin
 

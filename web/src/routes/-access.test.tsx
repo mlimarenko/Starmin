@@ -20,6 +20,8 @@ const api = vi.hoisted(() => ({
   users: vi.fn(),
   updateUser: vi.fn(),
   accounts: vi.fn(),
+  rulesAccess: vi.fn(),
+  saveRulesAccess: vi.fn(),
 }))
 vi.mock('@/components/app-shell', () => ({ AppShell: () => <Outlet /> }))
 vi.mock('@/components/ui/sonner', () => ({ Toaster: () => null }))
@@ -29,6 +31,8 @@ vi.mock('@/api/endpoints', async (importOriginal) => ({
   users: () => api.users(),
   updateUser: (...args: unknown[]) => api.updateUser(...args),
   accounts: () => api.accounts(),
+  rulesAccess: () => api.rulesAccess(),
+  saveRulesAccess: (body: unknown) => api.saveRulesAccess(body),
 }))
 
 const me: Me = {
@@ -130,6 +134,12 @@ beforeEach(() => {
   api.users.mockReset().mockResolvedValue(data)
   api.updateUser.mockReset().mockResolvedValue({ ...data.items[2], disabled: true })
   api.accounts.mockReset().mockResolvedValue({ items: [], total: 0, page: 0, per_page: 25 })
+  api.rulesAccess.mockReset().mockResolvedValue({ default_allowed: true, overrides: [] })
+  api.saveRulesAccess
+    .mockReset()
+    .mockImplementation((body: { default_allowed: boolean; overrides: unknown[] }) =>
+      Promise.resolve(body),
+    )
 })
 
 afterEach(() => {
@@ -355,6 +365,54 @@ describe('operator access', () => {
       expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe(
         'At least one enabled administrator must remain.',
       )
+    } finally {
+      await view.cleanup()
+    }
+  })
+
+  it('toggles global delivery rules policy and manages per-user overrides', async () => {
+    let policy = {
+      default_allowed: true,
+      overrides: [] as Array<{ username: string; allowed: boolean }>,
+    }
+    api.rulesAccess.mockImplementation(() => Promise.resolve(policy))
+    api.saveRulesAccess.mockImplementation((body: typeof policy) => {
+      policy = body
+      return Promise.resolve(body)
+    })
+    const view = await mount()
+    try {
+      await act(async () => button('Restricted for all users').click())
+      expect(api.saveRulesAccess).toHaveBeenCalledWith({
+        default_allowed: false,
+        overrides: [],
+      })
+      await vi.waitFor(() =>
+        expect(button('Restricted for all users').getAttribute('aria-checked')).toBe('true'),
+      )
+
+      const input = view.container.querySelector<HTMLInputElement>(
+        'input[aria-label="Mailbox username or address"]',
+      )!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          ' Alice@Example.Org ',
+        )
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => button('Add exception').click())
+      expect(api.saveRulesAccess).toHaveBeenLastCalledWith({
+        default_allowed: false,
+        overrides: [{ username: 'alice@example.org', allowed: true }],
+      })
+
+      await vi.waitFor(() => expect(button('Remove exception for alice@example.org')).toBeTruthy())
+      await act(async () => button('Remove exception for alice@example.org').click())
+      expect(api.saveRulesAccess).toHaveBeenLastCalledWith({
+        default_allowed: false,
+        overrides: [],
+      })
     } finally {
       await view.cleanup()
     }

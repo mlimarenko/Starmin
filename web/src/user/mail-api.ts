@@ -6,6 +6,7 @@ import {
   userMailRenameFolder,
   userMailDeleteFolder,
   userMailMessages,
+  userMailBulkChange,
   userMailMessage,
   userMailChangeMessage,
   userMailThread,
@@ -19,6 +20,7 @@ import {
   userMailOperation,
 } from '@/api/user-generated/sdk.gen'
 import type {
+  BulkMessageChange,
   FolderWrite,
   MessageChange,
   DraftWrite,
@@ -28,6 +30,8 @@ import type {
 } from '@/api/user-generated/types.gen'
 
 export type {
+  BulkMessageChange,
+  BulkMutationResult,
   Compose,
   ComposeAddress,
   Folder,
@@ -49,6 +53,8 @@ export const getMessage = async (id: string, remote = false) =>
   unwrap(await userMailMessage({ path: { id }, query: { remote } }))
 export const changeMessage = async (id: string, body: MessageChange) =>
   unwrap(await userMailChangeMessage({ path: { id }, body }))
+export const bulkChangeMessages = async (body: BulkMessageChange) =>
+  unwrap(await userMailBulkChange({ body }))
 export const getThread = async (id: string) => unwrap(await userMailThread({ path: { id } }))
 export const listIdentities = async () => unwrap(await userMailIdentities())
 export const replyMessage = async (id: string, all = false) =>

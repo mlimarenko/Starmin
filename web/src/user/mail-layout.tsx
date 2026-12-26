@@ -64,7 +64,7 @@ export function MailLayout({
         aria-label={t('personalMail.resizeMessages')}
         title={t('personalMail.resizeHint')}
       />
-      <ResizablePanel id="mail-reader" minSize={320}>
+      <ResizablePanel id="mail-reader" minSize={320} className="flex min-h-0 flex-col">
         {reader}
       </ResizablePanel>
     </ResizablePanelGroup>

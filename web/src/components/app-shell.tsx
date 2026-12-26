@@ -21,11 +21,14 @@ import {
   Server,
 } from 'lucide-react'
 
-import { setCsrfToken } from '@/api/client'
+import { setCsrfToken, unwrap } from '@/api/client'
+import { releaseUpdate } from '@/api/generated/sdk.gen'
+import { basePath } from '@/lib/base-path'
 import { authLogout } from '@/api/endpoints'
 import type { Me } from '@/api/endpoints'
 import { BrandLogo } from '@/components/branding-provider'
-import { LanguageMenu, ThemeMenu } from '@/components/preference-menus'
+import { AppFooter } from '@/components/app-footer'
+import { PreferenceGroup, ThemeMenu } from '@/components/preference-menus'
 import { useBrandName } from '@/lib/branding'
 import { Button } from '@/components/ui/button'
 import {
@@ -76,7 +79,15 @@ function visibleNav(me: Me): NavItem[] {
   })
 }
 
-function NavLinks({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
+function NavLinks({
+  items,
+  compact = false,
+  onNavigate,
+}: {
+  items: NavItem[]
+  compact?: boolean
+  onNavigate?: () => void
+}) {
   const { t } = useI18n()
   const name = useBrandName()
   return (
@@ -87,10 +98,11 @@ function NavLinks({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => 
           to={item.to}
           activeOptions={item.exact ? { exact: true } : undefined}
           onClick={onNavigate}
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&.active]:bg-sidebar-accent [&.active]:font-medium [&.active]:text-sidebar-accent-foreground"
+          title={compact ? t(item.labelKey) : undefined}
+          className={`control-focus flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground pointer-coarse:min-h-11 [&.active]:bg-sidebar-accent [&.active]:font-medium [&.active]:text-sidebar-accent-foreground ${compact ? 'justify-center' : ''}`}
         >
           <item.icon className="size-4 shrink-0" aria-hidden />
-          {t(item.labelKey)}
+          <span className={compact ? 'sr-only' : undefined}>{t(item.labelKey)}</span>
         </Link>
       ))}
     </nav>
@@ -103,7 +115,8 @@ const ADMIN_LANGUAGES: { code: Language; label: string }[] = [
 ]
 
 function UserMenu({ me }: { me: Me }) {
-  const { t } = useI18n()
+  const { t, lang, setLang } = useI18n()
+  const { theme, setTheme } = useTheme()
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -120,18 +133,31 @@ function UserMenu({ me }: { me: Me }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="gap-1.5">
+        <Button variant="ghost" size="sm" className="ml-auto gap-1.5 pointer-coarse:min-h-11">
           <span className="max-w-32 truncate">{me.name || me.login}</span>
           <ChevronDown className="size-4" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-48">
+      <DropdownMenuContent align="end" className="w-56 max-w-[calc(100vw-1rem)]">
         <DropdownMenuLabel className="font-normal">
-          <span className="block text-sm font-medium">{me.name || me.login}</span>
+          <span className="block truncate text-sm font-medium">{me.name || me.login}</span>
           <span className="block text-xs text-muted-foreground">{t(`user.roles.${me.role}`)}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => logout.mutate()} disabled={logout.isPending}>
+        <ThemeMenu value={theme ?? 'system'} onSelect={setTheme} />
+        <DropdownMenuSeparator />
+        <PreferenceGroup
+          label={t('common.language')}
+          value={lang}
+          choices={ADMIN_LANGUAGES}
+          onSelect={(code) => setLang(code as Language)}
+        />
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          className="pointer-coarse:min-h-11"
+          onSelect={() => logout.mutate()}
+          disabled={logout.isPending}
+        >
           <LogOut className="size-4" aria-hidden />
           {t('common.signOut')}
         </DropdownMenuItem>
@@ -140,10 +166,13 @@ function UserMenu({ me }: { me: Me }) {
   )
 }
 
+const sidebarKey = 'starmin.sidebar.compact'
+
 export function AppShell({ me }: { me: Me }) {
-  const { t, lang, setLang } = useI18n()
-  const { theme, setTheme } = useTheme()
+  const { t } = useI18n()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [compact, setCompact] = useState(() => localStorage.getItem(sidebarKey) === 'true')
+  const toggleLabel = t(compact ? 'nav.expand' : 'nav.collapse')
   const items = visibleNav(me)
 
   return (
@@ -154,12 +183,25 @@ export function AppShell({ me }: { me: Me }) {
       >
         {t('common.skipToContent')}
       </a>
-      <aside className="hidden min-h-0 w-56 shrink-0 flex-col border-r bg-sidebar md:flex">
-        <div className="flex h-12 shrink-0 items-center border-b px-3 text-sm font-semibold tracking-tight">
-          <BrandLogo />
-        </div>
-        <div className="min-h-0 overflow-y-auto p-2">
-          <NavLinks items={items} />
+      <aside
+        className={`hidden min-h-0 shrink-0 flex-col border-r bg-sidebar md:flex ${compact ? 'w-16' : 'w-56'}`}
+      >
+        <button
+          type="button"
+          aria-expanded={!compact}
+          aria-controls="sidebar-nav"
+          aria-label={toggleLabel}
+          title={toggleLabel}
+          className={`control-focus flex h-12 shrink-0 items-center border-b px-3 text-sm font-semibold tracking-tight hover:bg-sidebar-accent focus-visible:-outline-offset-2 ${compact ? 'justify-center' : ''}`}
+          onClick={() => {
+            setCompact(!compact)
+            localStorage.setItem(sidebarKey, String(!compact))
+          }}
+        >
+          <BrandLogo compact={compact} />
+        </button>
+        <div id="sidebar-nav" className="min-h-0 overflow-y-auto p-2">
+          <NavLinks items={items} compact={compact} />
         </div>
       </aside>
 
@@ -170,32 +212,35 @@ export function AppShell({ me }: { me: Me }) {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="md:hidden"
+                className="size-11 md:hidden"
                 aria-label={t('nav.menu')}
               >
                 <Menu className="size-5" aria-hidden />
               </Button>
             </SheetTrigger>
             <SheetContent side="left" className="w-64 p-3">
-              <SheetTitle className="px-2 pb-2 text-sm">
-                <BrandLogo />
+              <SheetTitle className="pr-8 pb-2 text-sm">
+                <button
+                  type="button"
+                  className="control-focus flex min-h-11 max-w-full items-center rounded-md px-2 hover:bg-sidebar-accent"
+                  aria-label={t('nav.collapse')}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <BrandLogo />
+                </button>
               </SheetTitle>
               <NavLinks items={items} onNavigate={() => setMenuOpen(false)} />
             </SheetContent>
           </Sheet>
-          <div className="ml-auto flex items-center gap-1">
-            <ThemeMenu value={theme ?? 'system'} onSelect={setTheme} />
-            <LanguageMenu
-              value={lang}
-              choices={ADMIN_LANGUAGES}
-              onSelect={(code) => setLang(code as Language)}
-            />
-            <UserMenu me={me} />
-          </div>
+          <UserMenu me={me} />
         </header>
         <main id="main" className="min-h-0 min-w-0 flex-1 overflow-auto p-3 md:p-4">
           <Outlet />
         </main>
+        <AppFooter
+          apiUrl={basePath('/api/v1/docs/')}
+          check={async (signal) => unwrap(await releaseUpdate({ signal }))}
+        />
       </div>
     </div>
   )

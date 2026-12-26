@@ -13,11 +13,11 @@
    Для установки нужны Bash, curl и GNU tar:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/mlimarenko/starmin/v0.0.4/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.0.0/install.sh | bash
    ```
 
    Установщик сам скачает и распакует релиз. Дальнейшие команды Docker Compose
-   выполняйте из `starmin/`. Если вы уже распаковали [архив релиза](https://github.com/mlimarenko/starmin/releases),
+   выполняйте из `starmin/`. Если вы уже распаковали [архив релиза](https://github.com/mlimarenko/Starmin/releases),
    запустите в нём `bash install.sh` вместо команды выше.
 
 2. Ответьте на вопросы установщика:

@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
-import { Download, Pencil, Plus, Search, Settings2, Trash2, Upload, X } from 'lucide-react'
+import { Download, Pencil, Plus, Search, Settings2, Trash2, Upload, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -907,11 +907,32 @@ export function ContactsPage() {
 
   return (
     <section className="flex min-w-0 flex-col gap-4" aria-labelledby="contacts-title">
-      <header className="flex flex-col gap-1">
-        <h1 id="contacts-title" className="text-2xl font-semibold">
-          {t('contacts.title')}
-        </h1>
-        <p className="text-sm text-muted-foreground">{t('contacts.description')}</p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 id="contacts-title" className="text-2xl font-semibold">
+            {t('contacts.title')}
+          </h1>
+          <p className="text-sm text-muted-foreground">{t('contacts.description')}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            onClick={(event) => openContact('new', event.currentTarget as HTMLElement)}
+          >
+            <Plus aria-hidden /> {t('contacts.new')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={booksQuery.isPending || booksQuery.isError || books.length === 0}
+            onClick={() => setImporting(true)}
+          >
+            <Upload aria-hidden /> {t('contacts.import')}
+          </Button>
+          <Button type="button" variant="outline" onClick={() => setManagingBooks(true)}>
+            <Settings2 aria-hidden /> {t('contacts.manageBooks')}
+          </Button>
+        </div>
       </header>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -1009,26 +1030,6 @@ export function ContactsPage() {
             ))}
           </SelectContent>
         </Select>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            onClick={(event) => openContact('new', event.currentTarget as HTMLElement)}
-          >
-            <Plus aria-hidden /> {t('contacts.new')}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={booksQuery.isPending || booksQuery.isError || books.length === 0}
-            onClick={() => setImporting(true)}
-          >
-            <Upload aria-hidden /> {t('contacts.import')}
-          </Button>
-          <Button type="button" variant="outline" onClick={() => setManagingBooks(true)}>
-            <Settings2 aria-hidden /> {t('contacts.manageBooks')}
-          </Button>
-        </div>
       </div>
 
       {queryError ? (
@@ -1044,9 +1045,10 @@ export function ContactsPage() {
       {loading ? (
         <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
       ) : listQuery.isSuccess && items.length === 0 ? (
-        <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-          {search.trim() ? t('contacts.emptySearch') : t('contacts.empty')}
-        </p>
+        <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">
+          <Users className="size-6 opacity-60" aria-hidden />
+          <p>{search.trim() ? t('contacts.emptySearch') : t('contacts.empty')}</p>
+        </div>
       ) : items.length > 0 ? (
         <Table>
           <TableHeader>
@@ -1125,7 +1127,8 @@ export function ContactsPage() {
         </Table>
       ) : null}
 
-      {listQuery.isSuccess || positions.length > 0 ? (
+      {positions.length > 0 ||
+      (listQuery.isSuccess && (items.length > 0 || nextPosition != null)) ? (
         <Pagination
           page={positions.length}
           total={listQuery.isSuccess ? page?.total : undefined}
@@ -1133,6 +1136,10 @@ export function ContactsPage() {
           disabled={pagingPending}
           onPage={(target) => setPositions((current) => moveCursor(current, target, nextPosition))}
         />
+      ) : listQuery.isSuccess ? (
+        <p className="text-xs text-muted-foreground">
+          {t('common.total', { count: page?.total ?? 0 })}
+        </p>
       ) : null}
 
       {dialog !== null ? (

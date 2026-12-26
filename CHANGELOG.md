@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0
+
+- Click the logo or product name to collapse the admin sidebar. Starmin
+  remembers the layout and keeps every section accessible by its icon.
+- Change language and theme from the account menu. Find directory groups,
+  resources, roles and OAuth clients under **Groups and resources**.
+- See the installed version, API documentation and available updates in the
+  footer of both administration and webmail.
+- The audit log shows logins consistently, lists distinct display names
+  separately and identifies automatic tasks and pre-login events.
+- Webmail supports bulk selection, more reliable link editing, improved
+  HTML message rendering and a revised calendar toolbar.
+- Fixed clipped keyboard focus on tabs and unified section navigation on
+  desktop and mobile.
+
 ## 0.0.4
 
 - Install Starmin with one curl command. The installer downloads the matching

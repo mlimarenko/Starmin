@@ -14,7 +14,7 @@ services:
       - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
 
   starmin:
-    image: docker.io/pipingspace/starmin:0.0.4
+    image: docker.io/pipingspace/starmin:1.0.0
     restart: unless-stopped
     depends_on:
       postgres:
@@ -22,6 +22,15 @@ services:
     # Compose bind-mounts file secrets as-is. The session key must be owner-only.
     user: "${STARMIN_UID:?run bash install.sh}:10001"
     env_file: [.env]
+    environment:
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-starmin}
+      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-otlp}
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-otlp}
+      OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER:-otlp}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-https://otel.piping.space}
+      STARMIN__ERROR_REPORTING__DSN_FILE: ${STARMIN__ERROR_REPORTING__DSN_FILE-/run/error-reporting-dsn}
+    volumes:
+      - ./deploy/observability/glitchtip-dsn:/run/error-reporting-dsn:ro
     secrets:
       - db_password
       - stalwart_password

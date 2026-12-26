@@ -73,7 +73,7 @@ export function flattenKeys(messages: unknown, prefix = ''): string[] {
       keys.push(...flattenKeys(value, key))
     }
   }
-  return keys.sort()
+  return keys.sort((left, right) => left.localeCompare(right))
 }
 
 interface ErrorLike {

@@ -12,7 +12,7 @@ import { MailboxCleanupDialog } from '@/components/mailbox-cleanup-dialog'
 import { MailboxOverview } from '@/components/mailbox-overview'
 import { MailboxRules } from '@/components/mailbox-rules'
 import { PasswordDialog } from '@/components/password-dialog'
-import { TabSelect } from '@/components/tab-select'
+import { SectionTabs } from '@/components/section-tabs'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,7 +28,7 @@ import { Button } from '@/components/ui/button'
 import { useDialogReturnFocus } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { TabsContent } from '@/components/ui/tabs'
 import { useI18n } from '@/i18n/provider'
 
 export const Route = createFileRoute('/_app/mailboxes/$id')({
@@ -89,6 +89,7 @@ function MailboxPage() {
                 <Button
                   variant="outline"
                   size="sm"
+                  aria-label={`${t('cleanup.title')}: ${data.email}`}
                   onClick={(event) => {
                     returnFocus.capture(event.currentTarget)
                     setCleanupOpen(true)
@@ -149,27 +150,17 @@ function MailboxPage() {
         ) : null}
       </div>
 
-      <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
-        <TabSelect
-          className="md:hidden"
-          value={tab}
-          onValueChange={setTab}
-          label={t('mailboxes.title')}
-          items={[
-            { value: 'overview', label: t('mailbox.overview') },
-            ...(me.can_view_rules ? [{ value: 'rules', label: t('mailbox.forwarding') }] : []),
-            ...(me.can_read_mail ? [{ value: 'mail', label: t('mailbox.mail') }] : []),
-          ]}
-        />
-        <div className="hidden md:block">
-          <TabsList aria-label={t('mailboxes.title')}>
-            <TabsTrigger value="overview">{t('mailbox.overview')}</TabsTrigger>
-            {me.can_view_rules ? (
-              <TabsTrigger value="rules">{t('mailbox.forwarding')}</TabsTrigger>
-            ) : null}
-            {me.can_read_mail ? <TabsTrigger value="mail">{t('mailbox.mail')}</TabsTrigger> : null}
-          </TabsList>
-        </div>
+      <SectionTabs
+        value={tab}
+        onValueChange={setTab}
+        className="flex min-h-0 flex-1 flex-col"
+        label={t('mailboxes.title')}
+        items={[
+          { value: 'overview', label: t('mailbox.overview') },
+          ...(me.can_view_rules ? [{ value: 'rules', label: t('mailbox.forwarding') }] : []),
+          ...(me.can_read_mail ? [{ value: 'mail', label: t('mailbox.mail') }] : []),
+        ]}
+      >
         <TabsContent value="overview" className="min-h-0 flex-1 overflow-auto">
           <MailboxOverview key={data.id} account={data} canManage={me.can_manage} />
         </TabsContent>
@@ -183,7 +174,7 @@ function MailboxPage() {
             <MailboxMail accountId={id} email={data.email} canManageMail={me.can_manage_mail} />
           </TabsContent>
         ) : null}
-      </Tabs>
+      </SectionTabs>
       {me.can_manage_mail ? (
         <MailboxCleanupDialog
           accountId={id}

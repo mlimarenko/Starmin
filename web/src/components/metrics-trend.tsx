@@ -68,18 +68,18 @@ function segments(
   return runs
 }
 
-/** Choose an actually stored metric, not SMTP-only fields that may never have been emitted. */
-export function MetricsTrend({ series, metric }: { series: Series; metric?: Mode }) {
-  const { t } = useI18n()
-  const [chosen, setChosen] = useState<Mode | null>(null)
-  const available = (Object.keys(MODES) as Mode[]).filter((mode) =>
+type Translate = ReturnType<typeof useI18n>['t']
+
+function availableModes(series: Series): Mode[] {
+  return (Object.keys(MODES) as Mode[]).filter((mode) =>
     series.points.some(
       (point) =>
         point.source_state.state === 'ok' && MODES[mode].some((field) => known(point[field])),
     ),
   )
-  const mode = metric ?? (chosen && available.includes(chosen) ? chosen : available[0])
-  const fields: readonly Field[] = mode ? MODES[mode] : []
+}
+
+function seriesScale(series: Series, fields: readonly Field[]) {
   let max = 1
   let usable = 0
   for (const point of series.points) {
@@ -90,22 +90,39 @@ export function MetricsTrend({ series, metric }: { series: Series; metric?: Mode
       if (known(value)) max = Math.max(max, value)
     }
   }
+  return { max, usable }
+}
+
+function describeCoverage(t: Translate, series: Series): string {
+  const { coverage } = series
+  if (coverage.complete) return t('dashboard.coverage.complete', { window: series.window })
+  switch (coverage.reason) {
+    case 'reset':
+      return t('dashboard.coverage.reset', { window: series.window })
+    case 'gap':
+      return t('dashboard.coverage.gap', { window: series.window })
+    case 'unavailable':
+      return t('dashboard.coverage.unavailable', { window: series.window })
+    default:
+      return t('dashboard.coverage.partial', {
+        window: series.window,
+        covered: coverage.covered_seconds,
+        requested: coverage.requested_seconds,
+      })
+  }
+}
+
+/** Choose an actually stored metric, not SMTP-only fields that may never have been emitted. */
+export function MetricsTrend({ series, metric }: { series: Series; metric?: Mode }) {
+  const { t } = useI18n()
+  const [chosen, setChosen] = useState<Mode | null>(null)
+  const available = availableModes(series)
+  const mode = metric ?? (chosen && available.includes(chosen) ? chosen : available[0])
+  const fields: readonly Field[] = mode ? MODES[mode] : []
+  const { max, usable } = seriesScale(series, fields)
   const from = Date.parse(series.from)
   const duration = Math.max(1, Date.parse(series.to) - from)
-  const { coverage } = series
-  const coverageMessage = coverage.complete
-    ? t('dashboard.coverage.complete', { window: series.window })
-    : coverage.reason === 'reset'
-      ? t('dashboard.coverage.reset', { window: series.window })
-      : coverage.reason === 'gap'
-        ? t('dashboard.coverage.gap', { window: series.window })
-        : coverage.reason === 'unavailable'
-          ? t('dashboard.coverage.unavailable', { window: series.window })
-          : t('dashboard.coverage.partial', {
-              window: series.window,
-              covered: coverage.covered_seconds,
-              requested: coverage.requested_seconds,
-            })
+  const coverageMessage = describeCoverage(t, series)
   const tick = (value: number) =>
     mode === 'memory'
       ? formatBytes(value)

@@ -2,17 +2,14 @@ import { Outlet } from '@tanstack/react-router'
 import { CalendarDays, ListFilter, Mail, Settings, Users } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useTheme } from 'next-themes'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Toaster } from '@/components/ui/sonner'
+import { AppFooter } from '@/components/app-footer'
+import { unwrap } from '@/api/client'
+import { userReleaseUpdate } from '@/api/user-generated/sdk.gen'
 import { BrandLogo } from '@/components/branding-provider'
-import { LanguageMenu, ThemeMenu } from '@/components/preference-menus'
-import type { Language } from '@/i18n'
 import { useI18n } from '@/i18n/provider'
 import { basePath } from '@/lib/base-path'
-import { usePreferencesBusy, usePreferencesQuery, usePreferencesMutation } from './preferences-api'
-import type { Preferences } from './preferences-api'
 import { useUserSession, clearUserSession, isDefinitiveAuthFailure } from './session'
 import { LoginPage } from './login'
 import { UserPresentation } from './presentation'
@@ -30,62 +27,6 @@ function isActive(href: string, pathname: string): boolean {
   const target = basePath(href)
   if (href === '/mail') return pathname === target || pathname === basePath('/')
   return pathname === target
-}
-
-/**
- * Language and colour-mode menus of the mail-user surface. They are children of the
- * authenticated chrome, so the canonical preferences mutation (and its query) only mounts
- * inside a real session, never on the sign-in surface. A choice applies immediately and is
- * persisted through the shared preferences writer; `auto` restores browser detection.
- */
-function PreferenceMenus() {
-  const { t, setLang, clearLang, formatError } = useI18n()
-  const { setTheme } = useTheme()
-  const preferences = usePreferencesQuery()
-  const busy = usePreferencesBusy()
-  const save = usePreferencesMutation((error) => toast.error(formatError(error)))
-  const disabled = !preferences.data || busy
-  const storedTheme = preferences.data?.theme ?? 'system'
-  const storedLocale = preferences.data?.locale ?? 'auto'
-
-  function chooseLocale(code: string) {
-    const previous = storedLocale
-    if (code === 'auto') clearLang()
-    else setLang(code as Language)
-    save.mutate(
-      { locale: code as Preferences['locale'] },
-      {
-        // A failed save must not leave the device on a choice the account does not store.
-        onError: () => {
-          if (previous === 'auto') clearLang()
-          else setLang(previous)
-        },
-      },
-    )
-  }
-
-  function chooseTheme(value: string) {
-    const previous = storedTheme
-    // The device applies the mode at once; the stored document makes it the account default.
-    setTheme(value)
-    save.mutate({ theme: value as Preferences['theme'] }, { onError: () => setTheme(previous) })
-  }
-
-  return (
-    <>
-      <ThemeMenu value={storedTheme} onSelect={chooseTheme} disabled={disabled} />
-      <LanguageMenu
-        value={storedLocale}
-        disabled={disabled}
-        choices={[
-          { code: 'auto', label: t('preferences.language.auto') },
-          { code: 'en', label: 'English' },
-          { code: 'ru', label: 'Русский' },
-        ]}
-        onSelect={chooseLocale}
-      />
-    </>
-  )
 }
 
 export function Shell() {
@@ -129,31 +70,32 @@ export function Shell() {
             aria-label={t('webmail.navigation')}
             className="order-last flex w-full min-w-0 flex-nowrap items-center gap-0.5 text-sm md:order-none md:w-auto md:flex-1 md:flex-wrap md:gap-1 lg:flex-nowrap"
           >
-            {NAV.map((item) => {
-              const active = isActive(item.href, location.pathname)
-              const Icon = item.icon
-              return (
-                <Button
-                  key={item.href}
-                  asChild
-                  variant="ghost"
-                  size="sm"
-                  className={`min-h-11 px-2 max-md:w-11 max-md:px-0 md:min-h-0 md:px-3 ${active ? 'font-medium max-md:bg-accent max-md:text-foreground' : 'text-muted-foreground'}`}
-                >
-                  <a
-                    href={basePath(item.href)}
-                    aria-current={active ? 'page' : undefined}
-                    aria-label={t(item.labelKey)}
+            {NAV.filter((item) => item.href !== '/rules' || session.data?.can_manage_rules).map(
+              (item) => {
+                const active = isActive(item.href, location.pathname)
+                const Icon = item.icon
+                return (
+                  <Button
+                    key={item.href}
+                    asChild
+                    variant="ghost"
+                    size="sm"
+                    className={`min-h-11 px-2 max-md:w-11 max-md:px-0 md:min-h-0 md:px-3 ${active ? 'font-medium max-md:bg-accent max-md:text-foreground' : 'text-muted-foreground'}`}
                   >
-                    <Icon className="size-4 md:hidden" aria-hidden />
-                    <span className="max-md:sr-only">{t(item.labelKey)}</span>
-                  </a>
-                </Button>
-              )
-            })}
+                    <a
+                      href={basePath(item.href)}
+                      aria-current={active ? 'page' : undefined}
+                      aria-label={t(item.labelKey)}
+                    >
+                      <Icon className="size-4 md:hidden" aria-hidden />
+                      <span className="max-md:sr-only">{t(item.labelKey)}</span>
+                    </a>
+                  </Button>
+                )
+              },
+            )}
           </nav>
           <div className="ml-auto flex items-center gap-1">
-            <PreferenceMenus />
             <Button
               variant="ghost"
               size="sm"
@@ -179,6 +121,7 @@ export function Shell() {
             <Outlet />
           )}
         </main>
+        <AppFooter check={async (signal) => unwrap(await userReleaseUpdate({ signal }))} />
         <Toaster position="top-center" richColors />
       </div>
     </UserPresentation>

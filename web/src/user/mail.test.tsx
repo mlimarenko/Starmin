@@ -10,13 +10,14 @@ import {
 } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MailPage } from './mail'
-import type { MessageChange } from './mail-api'
+import type { BulkMessageChange, MessageChange } from './mail-api'
 
 const api = vi.hoisted(() => ({
   folders: vi.fn(),
   messages: vi.fn(),
   message: vi.fn(),
   change: vi.fn(),
+  bulk: vi.fn(),
   thread: vi.fn(),
   create: vi.fn(),
   rename: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock('./mail-api', () => ({
   listMessages: api.messages,
   getMessage: api.message,
   changeMessage: api.change,
+  bulkChangeMessages: api.bulk,
   getThread: api.thread,
   listIdentities: api.identities,
   createFolder: api.create,
@@ -176,6 +178,7 @@ beforeEach(async () => {
   api.message.mockResolvedValue(detail)
   api.identities.mockResolvedValue([{ id: 'identity', email: 'me@example.org', name: 'Me' }])
   api.change.mockResolvedValue({ id: 'message' })
+  api.bulk.mockResolvedValue({ processed: 2, truncated: false })
   api.thread.mockResolvedValue([detail])
   api.create.mockResolvedValue({ id: 'created' })
   api.rename.mockResolvedValue({ id: 'renamed' })
@@ -359,12 +362,13 @@ describe('personal mail reader', () => {
       container.querySelector('[aria-label="personalMail.messageList"]')!,
       'Hello',
     )[0]
-    expect(row.classList.contains('border-l-transparent')).toBe(true)
+    const item = row.closest('li')!
+    expect(item.classList.contains('border-l-transparent')).toBe(true)
     await act(async () => row.click())
     await settle()
     expect(row.getAttribute('aria-current')).toBe('true')
-    expect(row.classList.contains('border-l-primary')).toBe(true)
-    expect(row.classList.contains('border-l-transparent')).toBe(false)
+    expect(item.classList.contains('border-l-primary')).toBe(true)
+    expect(item.classList.contains('border-l-transparent')).toBe(false)
     expect(row.querySelector('time')?.classList.contains('text-foreground/80')).toBe(true)
     expect(row.querySelector('.text-muted-foreground')).toBeNull()
   })
@@ -439,7 +443,7 @@ describe('personal mail reader', () => {
     })
     api.preferences.density = 'comfortable'
     await renderPage()
-    expect(row().className).toContain('p-4')
+    expect(row().className).toContain('py-4')
     expect(api.messages).toHaveBeenLastCalledWith({
       folder: 'inbox',
       q: undefined,
@@ -465,6 +469,12 @@ describe('personal mail reader', () => {
     expect(frame.getAttribute('sandbox')).not.toContain('allow-scripts')
     expect(frame.srcdoc).toContain("default-src 'none'")
     expect(frame.srcdoc).not.toContain("img-src 'self' https:")
+    expect(frame.srcdoc).toContain('img { max-width: 100%; height: auto; }')
+    expect(frame.className).toContain('flex-1')
+    const article = frame.closest('article')!
+    expect(article.className).toContain('flex-1')
+    const header = article.querySelector('header dl')!
+    expect(header.className).toContain('flex-wrap')
     expect(
       container.querySelector('a[href="/api/v1/mail/messages/message/parts/own-blob"]'),
     ).not.toBeNull()
@@ -824,5 +834,76 @@ describe('personal mail folder hierarchy', () => {
     await typeInput('#mail-folder-name', 'Twice')
     await click('common.save')
     expect(api.rename).toHaveBeenCalledTimes(1)
+  })
+
+  it('supports Shift+Click range, Ctrl+A selection without hijacking search input, and select-all matching', async () => {
+    const pageItems = [
+      { ...summary, id: 'm1', subject: 'First' },
+      { ...summary, id: 'm2', subject: 'Second' },
+      { ...summary, id: 'm3', subject: 'Third' },
+    ]
+    api.messages.mockResolvedValue({ total: 10, items: pageItems })
+    await coldLoad()
+
+    const checkboxes = [...container.querySelectorAll<HTMLButtonElement>('ul [role="checkbox"]')]
+    expect(checkboxes).toHaveLength(3)
+
+    // Click first row checkbox, then Shift+Click third row checkbox to select m1..m3.
+    await act(async () => checkboxes[0].click())
+    await settle()
+    await act(async () => {
+      checkboxes[2].dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }),
+      )
+    })
+    await settle()
+    expect(checkboxes.every((box) => box.getAttribute('aria-checked') === 'true')).toBe(true)
+
+    // Clear with Escape, then verify Ctrl+A inside the search input does NOT select messages.
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await settle()
+    const searchInput = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    await act(async () => {
+      searchInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true }),
+      )
+    })
+    await settle()
+    expect(checkboxes.some((box) => box.getAttribute('aria-checked') === 'true')).toBe(false)
+
+    // Ctrl+A on the list selects all rows on the page and exposes the Select all matching banner.
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true }),
+      )
+    })
+    await settle()
+    expect(checkboxes.every((box) => box.getAttribute('aria-checked') === 'true')).toBe(true)
+    expect(container.textContent).toContain('personalMail.selectAllMatching')
+
+    // Click markRead on explicit page selection -> calls bulkChangeMessages with explicit ids.
+    await click('personalMail.markRead')
+    expect(api.bulk).toHaveBeenCalledWith({
+      ids: ['m1', 'm2', 'm3'],
+      action: 'seen',
+    } satisfies BulkMessageChange)
+
+    // Select page again and upgrade to select_all across search/folder results.
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true }),
+      )
+    })
+    await settle()
+    await click('personalMail.selectAllMatching')
+    await click('personalMail.archive')
+    expect(api.bulk).toHaveBeenLastCalledWith({
+      select_all: true,
+      folder: 'inbox',
+      q: undefined,
+      action: 'archive',
+    } satisfies BulkMessageChange)
   })
 })

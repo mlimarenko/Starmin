@@ -34,9 +34,17 @@ export function compareValues(
   type = 'string',
 ): number {
   if (Array.isArray(a))
-    a = a.length ? a.map((value) => String(value).toLowerCase()).sort()[0] : null
+    a = a.length
+      ? a
+          .map((value) => String(value).toLowerCase())
+          .sort((left, right) => left.localeCompare(right))[0]
+      : null
   if (Array.isArray(b))
-    b = b.length ? b.map((value) => String(value).toLowerCase()).sort()[0] : null
+    b = b.length
+      ? b
+          .map((value) => String(value).toLowerCase())
+          .sort((left, right) => left.localeCompare(right))[0]
+      : null
   const emptyA = a == null || a === ''
   const emptyB = b == null || b === ''
   if (emptyA || emptyB) return emptyA === emptyB ? 0 : emptyA ? 1 : -1

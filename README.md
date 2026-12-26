@@ -6,8 +6,8 @@
 <p align="center">Mail administration and personal webmail for the <a href="https://stalw.art">Stalwart</a> mail server.</p>
 
 <p align="center">
-  <a href="https://github.com/mlimarenko/starmin/stargazers"><img src="https://img.shields.io/github/stars/mlimarenko/starmin?style=flat-square&amp;logo=github&amp;color=e3a008" alt="GitHub stars"></a>
-  <a href="https://github.com/mlimarenko/starmin/releases"><img src="https://img.shields.io/github/v/release/mlimarenko/starmin?style=flat-square&amp;logo=github&amp;color=16855b" alt="Latest release"></a>
+  <a href="https://github.com/mlimarenko/Starmin/stargazers"><img src="https://img.shields.io/github/stars/mlimarenko/Starmin?style=flat-square&amp;logo=github&amp;color=e3a008" alt="GitHub stars"></a>
+  <a href="https://github.com/mlimarenko/Starmin/releases"><img src="https://img.shields.io/github/v/release/mlimarenko/Starmin?style=flat-square&amp;logo=github&amp;color=16855b" alt="Latest release"></a>
   <a href="https://hub.docker.com/r/pipingspace/starmin"><img src="https://img.shields.io/docker/pulls/pipingspace/starmin?style=flat-square&amp;logo=docker&amp;logoColor=white&amp;color=2496ed" alt="Docker pulls for pipingspace/starmin"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-7654c4?style=flat-square" alt="License: AGPL-3.0-only"></a>
 </p>
@@ -51,7 +51,7 @@ the admin role and the `impersonate` permission.
 Run this in a terminal from the directory where you want to create `starmin/`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mlimarenko/starmin/v0.0.4/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.0.0/install.sh | bash
 ```
 
 Enter the Stalwart URL, service login and password, then choose a local admin

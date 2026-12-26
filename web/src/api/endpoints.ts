@@ -69,6 +69,8 @@ import type {
   QueuedDetail,
   QueueStatus,
   Report,
+  RulesAccessOverride,
+  RulesAccessPolicy,
   RulesView,
   Series,
   SeriesPoint,
@@ -198,6 +200,8 @@ import {
   nativeDomainCreate as sdkNativeDomainCreate,
   nativeDomainUpdate as sdkNativeDomainUpdate,
   getRules as sdkGetRules,
+  getRulesAccess as sdkGetRulesAccess,
+  putRulesAccess as sdkPutRulesAccess,
   accountsList as sdkAccounts,
   auditList as sdkAudit,
   listsList as sdkLists,
@@ -330,6 +334,8 @@ export type {
   QueuedDetail,
   QueueStatus,
   Report,
+  RulesAccessOverride,
+  RulesAccessPolicy,
   RulesView,
   Series,
   SeriesPoint,
@@ -1047,6 +1053,16 @@ export async function saveBranding(body: BrandingSettings): Promise<Branding> {
 
 export async function resetBranding(): Promise<Branding> {
   return unwrap(await sdkBrandingReset())
+}
+
+/* Delivery rules access policy */
+
+export async function rulesAccess(): Promise<RulesAccessPolicy> {
+  return unwrap(await sdkGetRulesAccess())
+}
+
+export async function saveRulesAccess(body: RulesAccessPolicy): Promise<RulesAccessPolicy> {
+  return unwrap(await sdkPutRulesAccess({ body }))
 }
 
 /**

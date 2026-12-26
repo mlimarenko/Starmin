@@ -24,7 +24,9 @@ mod mail;
 mod metrics;
 mod page;
 mod preferences;
+mod release;
 mod routes;
+mod rules_access;
 #[cfg(test)]
 mod scratch;
 mod server;
@@ -83,7 +85,11 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         rules: settings.rules.clone(),
     };
     let state = Arc::new(app::AdminState::new(settings).await?);
-    let user_state = Arc::new(app::UserState::new(user_settings, state.db.clone())?);
+    let user_state = Arc::new(app::UserState::new(
+        user_settings,
+        state.db.clone(),
+        Arc::clone(&state.release),
+    )?);
     metrics::spawn_sampler(Arc::clone(&state));
     let reporter = error_reporting::Reporter::start(&state.settings.error_reporting);
     let server = &state.settings.server;

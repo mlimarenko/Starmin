@@ -48,11 +48,14 @@ pub(crate) struct AuditEntry {
 
 /// Columns the audit table may filter, sort and facet on, frontend name → SQL expression.
 ///
-/// `actor` is the operator's display name, falling back to the login when the name is blank.
+/// Background actions are grouped as system events, including historical records.
 /// `details` and `id` are not table cells and stay out of the allowlist.
 const COLUMNS: &[(&str, &str)] = &[
     ("at", "at"),
-    ("actor", "COALESCE(NULLIF(actor_name, ''), actor)"),
+    (
+        "actor",
+        "CASE WHEN action IN ('auth.recovery.reconcile', 'metrics.sample') THEN 'system' ELSE actor END",
+    ),
     ("action", "action"),
     ("target", "target"),
     ("outcome", "outcome"),
@@ -117,6 +120,8 @@ fn push_where(builder: &mut QueryBuilder<Postgres>, filters: &Filters, needle: O
             builder.push(format!("{expression} ILIKE "));
             builder.push_bind(pattern.clone()).push(" ESCAPE '\\'");
         }
+        builder.push(" OR actor_name ILIKE ");
+        builder.push_bind(pattern).push(" ESCAPE '\\'");
         builder.push(")");
     }
     for (column, values) in filters.by_column() {
@@ -309,9 +314,12 @@ mod tests {
     }
 
     #[test]
-    fn actor_expression_falls_back_from_a_blank_name_to_the_login() {
+    fn actor_expression_groups_background_events_by_system() {
         let (_, actor) = COLUMNS.iter().find(|(name, _)| *name == "actor").unwrap();
-        assert_eq!(*actor, "COALESCE(NULLIF(actor_name, ''), actor)");
+        assert_eq!(
+            *actor,
+            "CASE WHEN action IN ('auth.recovery.reconcile', 'metrics.sample') THEN 'system' ELSE actor END"
+        );
     }
 
     /// The SQL path must be exercised against a real PostgreSQL: filtering, typed sorting,
@@ -379,7 +387,11 @@ mod tests {
             assert_eq!(page.total, 12);
             assert_eq!(page.items.len(), 5);
             p.filters = Some(one_filter("actor", &format!("{scope}.actor")));
-            assert_eq!(query(&db, &p).await.unwrap().total, 1);
+            assert_eq!(query(&db, &p).await.unwrap().total, 12);
+            p.filters = None;
+            p.q = Some(format!("{scope} operator 1"));
+            assert_eq!(query(&db, &p).await.unwrap().total, 6);
+            p.q = Some(scope.clone());
             p.filters = Some(
                 serde_json::json!({"outcome": ["ok"], "action": [format!("{scope}.update")]})
                     .to_string(),
@@ -387,6 +399,26 @@ mod tests {
             assert_eq!(query(&db, &p).await.unwrap().total, 0);
             p.filters = Some(r#"{"outcome":[]}"#.to_owned());
             assert_eq!(query(&db, &p).await.unwrap().total, 12);
+            cleanup(&db, &scope).await;
+        }
+        #[tokio::test]
+        async fn historical_background_actor_is_faceted_as_system() {
+            let db = match scratch::pool().await {
+                Ok(db) => db,
+                Err(skip) => return skip.skip("audit background actor"),
+            };
+            let scope = scratch::scope("audit-system");
+            sqlx::query("INSERT INTO audit_log (actor, actor_name, action, target, outcome) VALUES ($1, $2, 'auth.recovery.reconcile', $3, 'ok')")
+                .bind(format!("{scope}.actor"))
+                .bind(format!("{scope} person"))
+                .bind(&scope)
+                .execute(&db).await.unwrap();
+            let options = facet_query(&db, &facets(&scope, "actor")).await.unwrap();
+            assert_eq!(options.items.len(), 1);
+            assert_eq!(options.items[0].value, "system");
+            let mut p = params(&scope);
+            p.filters = Some(one_filter("actor", "system"));
+            assert_eq!(query(&db, &p).await.unwrap().total, 1);
             cleanup(&db, &scope).await;
         }
         #[tokio::test]

@@ -293,6 +293,7 @@ mod tests {
             local_admin: None,
             sso: None,
             login_limiter: crate::auth::local::LoginLimiter::default(),
+            release: Arc::new(crate::release::ReleaseMonitor::new()),
         })
     }
 

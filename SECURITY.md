@@ -3,7 +3,7 @@
 Report suspected vulnerabilities privately to the maintainers through GitHub's
 private vulnerability reporting for this repository (`Security` → `Report a
 vulnerability`, or
-[open an advisory](https://github.com/mlimarenko/starmin/security/advisories/new)).
+[open an advisory](https://github.com/mlimarenko/Starmin/security/advisories/new)).
 Do not open a public issue or include credentials, session data or other secrets
 in a report.
 

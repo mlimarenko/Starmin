@@ -219,10 +219,18 @@ fn rules_metadata(rules: &DeliveryRules) -> Value {
     })
 }
 
+async fn require_rules_access(state: &UserState, user: &User) -> AppResult<()> {
+    if !crate::rules_access::is_allowed(&state.db, &user.jmap.account_binding().username).await? {
+        return Err(AppError::Forbidden);
+    }
+    Ok(())
+}
+
 /// The user's delivery rules and whether the panel manages their active script.
 #[utoipa::path(get, path = "/api/v1/rules", operation_id = "user_rules_get", tag = "personal rules",
-    responses((status = 200, body = RulesView)))]
+    responses((status = 200, body = RulesView), (status = 403)))]
 async fn get_rules(State(state): State<Arc<UserState>>, user: User) -> AppResult<Json<RulesView>> {
+    require_rules_access(&state, &user).await?;
     Ok(Json(
         view(&user, &state.settings.rules.default_utc_offset).await?,
     ))
@@ -238,13 +246,14 @@ pub(crate) struct SaveQuery {
 /// Write the rules and activate the panel's script, validating before activation.
 #[utoipa::path(put, path = "/api/v1/rules", operation_id = "user_rules_put", tag = "personal rules",
     params(SaveQuery), request_body = DeliveryRules,
-    responses((status = 200, body = RulesView), (status = 400), (status = 409)))]
+    responses((status = 200, body = RulesView), (status = 400), (status = 403), (status = 409)))]
 async fn put_rules(
     State(state): State<Arc<UserState>>,
     user: User,
     Query(query): Query<SaveQuery>,
     Json(body): Json<Value>,
 ) -> AppResult<Json<RulesView>> {
+    require_rules_access(&state, &user).await?;
     let mut rules = DeliveryRules::from_request(body, &state.settings.rules.default_utc_offset)?;
     let own = own_addresses(&user).await?;
     rules.validate(&own)?;
@@ -312,8 +321,9 @@ async fn put_rules(
 
 /// Remove the panel's own script. A foreign active script is never deactivated or destroyed.
 #[utoipa::path(delete, path = "/api/v1/rules", operation_id = "user_rules_delete", tag = "personal rules",
-    responses((status = 204)))]
+    responses((status = 204), (status = 403)))]
 async fn delete_rules(State(state): State<Arc<UserState>>, user: User) -> AppResult<StatusCode> {
+    require_rules_access(&state, &user).await?;
     let classified = classify(&user).await?;
     let details = match &classified.panel_model {
         Some(model) => json!({ "existed": true, "metadata": rules_metadata(model) }),

@@ -53,14 +53,14 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   return <BrandingChrome document={data}>{children}</BrandingChrome>
 }
 
-export function BrandLogo() {
+export function BrandLogo({ compact = false }: { compact?: boolean }) {
   const brand = useContext(BrandingContext)
   const { t } = useI18n()
   const text = brand?.logo_text ?? t('common.appName')
   return (
     <span className="flex min-w-0 items-center gap-2">
       <img src={faviconUrl(brand)} className="size-7 shrink-0 rounded-md" alt="" />
-      <span className="truncate" title={text}>
+      <span className={compact ? 'sr-only' : 'truncate'} title={text}>
         {text}
       </span>
     </span>

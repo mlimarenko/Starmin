@@ -34,6 +34,7 @@ pub(crate) fn router() -> Router<Arc<UserState>> {
             axum::routing::patch(rename_folder).delete(delete_folder),
         )
         .route("/mail/messages", get(messages))
+        .route("/mail/messages/bulk", post(bulk_change_messages))
         .route("/mail/messages/{id}", get(message).patch(change_message))
         .route("/mail/messages/{id}/raw", get(raw))
         .route("/mail/messages/{id}/parts/{blob}", get(part))
@@ -50,12 +51,13 @@ pub(crate) fn router() -> Router<Arc<UserState>> {
 }
 
 #[derive(OpenApi)]
-#[openapi(paths(folders, create_folder, rename_folder, delete_folder, messages, message,
-    change_message, raw, part, reply, forward, thread, identities, save_draft, draft, upload, send, operation),
+#[openapi(paths(folders, create_folder, rename_folder, delete_folder, messages,
+    bulk_change_messages, message, change_message, raw, part, reply, forward, thread,
+    identities, save_draft, draft, upload, send, operation),
     components(schemas(Folder, PersonalMessage, PersonalSummary, MailIdentity, Compose,
     ComposeAddress, ComposeAttachment, FolderWrite, MessageAction, MessageChange,
-    MutationResult, DraftWrite, DraftResult, UploadRequest, UploadResult, SendRequest,
-    SendResult, Page<PersonalSummary>)))]
+    BulkMessageChange, BulkMutationResult, MutationResult, DraftWrite, DraftResult,
+    UploadRequest, UploadResult, SendRequest, SendResult, Page<PersonalSummary>)))]
 pub(crate) struct Api;
 
 #[derive(Deserialize, IntoParams)]
@@ -84,7 +86,7 @@ pub(crate) struct FolderWrite {
     pub(crate) parent_id: Option<String>,
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum MessageAction {
     Seen,
@@ -104,6 +106,27 @@ pub(crate) enum MessageAction {
 pub(crate) struct MessageChange {
     pub(crate) action: MessageAction,
     pub(crate) folder_id: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BulkMessageChange {
+    pub(crate) action: MessageAction,
+    pub(crate) folder_id: Option<String>,
+    #[serde(default)]
+    pub(crate) ids: Vec<String>,
+    #[serde(default)]
+    pub(crate) select_all: bool,
+    pub(crate) folder: Option<String>,
+    pub(crate) q: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, ToSchema)]
+pub(crate) struct BulkMutationResult {
+    pub(crate) matched: u32,
+    pub(crate) changed: u32,
+    pub(crate) failed: u32,
+    pub(crate) truncated: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -165,23 +188,19 @@ pub(crate) struct SendResult {
     pub(crate) filed: bool,
 }
 
-async fn native_folders(user: &User) -> AppResult<Value> {
-    user.jmap
-        .call(
-            MAIL,
-            "Mailbox/get",
-            json!({"ids": null,
+async fn native_folders(jmap: &UserJmap) -> AppResult<Value> {
+    jmap.call(
+        MAIL,
+        "Mailbox/get",
+        json!({"ids": null,
         "properties": ["id", "name", "parentId", "role", "totalEmails", "unreadEmails"]}),
-        )
-        .await
+    )
+    .await
 }
 
-async fn owned_folder(user: &User, id: &str) -> AppResult<Value> {
+async fn owned_folder_jmap(jmap: &UserJmap, id: &str) -> AppResult<Value> {
     mail::object_id(id)?;
-    let out = user
-        .jmap
-        .call(MAIL, "Mailbox/get", json!({"ids": [id]}))
-        .await?;
+    let out = jmap.call(MAIL, "Mailbox/get", json!({"ids": [id]})).await?;
     mail::list(&out)?
         .iter()
         .find(|folder| folder["id"] == id)
@@ -189,8 +208,12 @@ async fn owned_folder(user: &User, id: &str) -> AppResult<Value> {
         .ok_or(AppError::NotFound("folder"))
 }
 
-async fn role_folder(user: &User, role: &str) -> AppResult<String> {
-    mail::list(&native_folders(user).await?)?
+async fn owned_folder(user: &User, id: &str) -> AppResult<Value> {
+    owned_folder_jmap(&user.jmap, id).await
+}
+
+async fn role_folder_jmap(jmap: &UserJmap, role: &str) -> AppResult<String> {
+    mail::list(&native_folders(jmap).await?)?
         .iter()
         .find(|folder| folder["role"] == role)
         .and_then(|folder| folder["id"].as_str())
@@ -198,10 +221,14 @@ async fn role_folder(user: &User, role: &str) -> AppResult<String> {
         .ok_or(AppError::NotFound("role folder"))
 }
 
+async fn role_folder(user: &User, role: &str) -> AppResult<String> {
+    role_folder_jmap(&user.jmap, role).await
+}
+
 #[utoipa::path(get, path = "/api/v1/mail/folders", operation_id = "user_mail_folders", tag = "personal mail",
     responses((status = 200, body = [Folder])))]
 async fn folders(user: User) -> AppResult<Json<Vec<Folder>>> {
-    let mut folders: Vec<_> = mail::list(&native_folders(&user).await?)?
+    let mut folders: Vec<_> = mail::list(&native_folders(&user.jmap).await?)?
         .iter()
         .map(crate::routes::mail::folder)
         .collect();
@@ -412,8 +439,13 @@ async fn thread(
     Ok(Json(messages))
 }
 
-fn change_patch(change: &MessageChange, destination: Option<&str>) -> Value {
-    match change.action {
+const MAX_BULK_IDS: usize = 500;
+const MAX_BULK_SELECT_ALL: usize = 1000;
+const BULK_QUERY_PAGE_SIZE: usize = 200;
+const BULK_SET_CHUNK_SIZE: usize = 100;
+
+fn change_patch_action(action: MessageAction, destination: Option<&str>) -> Value {
+    match action {
         MessageAction::Seen => json!({"keywords/$seen": true}),
         MessageAction::Unseen => json!({"keywords/$seen": null}),
         MessageAction::Star => json!({"keywords/$flagged": true}),
@@ -422,6 +454,35 @@ fn change_patch(change: &MessageChange, destination: Option<&str>) -> Value {
             json!({format!("mailboxIds/{}", escaped_mailbox_id(destination.unwrap_or_default())): true})
         }
         _ => json!({"mailboxIds": {destination.unwrap_or_default(): true}}),
+    }
+}
+
+#[cfg(test)]
+fn change_patch(change: &MessageChange, destination: Option<&str>) -> Value {
+    change_patch_action(change.action, destination)
+}
+
+async fn resolve_destination(
+    jmap: &UserJmap,
+    action: MessageAction,
+    folder_id: Option<&str>,
+) -> AppResult<Option<String>> {
+    match action {
+        MessageAction::Archive => Ok(Some(role_folder_jmap(jmap, "archive").await?)),
+        MessageAction::Junk => Ok(Some(role_folder_jmap(jmap, "junk").await?)),
+        MessageAction::Trash => Ok(Some(role_folder_jmap(jmap, "trash").await?)),
+        MessageAction::Move | MessageAction::Copy => {
+            let folder = folder_id.ok_or_else(|| {
+                AppError::invalid("mail.folder_required", "A destination folder is required")
+            })?;
+            owned_folder_jmap(jmap, folder).await?;
+            Ok(Some(folder.to_owned()))
+        }
+        MessageAction::Seen
+        | MessageAction::Unseen
+        | MessageAction::Star
+        | MessageAction::Unstar
+        | MessageAction::Delete => Ok(None),
     }
 }
 
@@ -434,19 +495,8 @@ async fn change_message(
     Json(input): Json<MessageChange>,
 ) -> AppResult<Json<MutationResult>> {
     mail::native_message(&user.jmap, &id).await?;
-    let destination = match input.action {
-        MessageAction::Archive => Some(role_folder(&user, "archive").await?),
-        MessageAction::Junk => Some(role_folder(&user, "junk").await?),
-        MessageAction::Trash => Some(role_folder(&user, "trash").await?),
-        MessageAction::Move | MessageAction::Copy => {
-            let folder = input.folder_id.as_deref().ok_or_else(|| {
-                AppError::invalid("mail.folder_required", "A destination folder is required")
-            })?;
-            owned_folder(&user, folder).await?;
-            Some(folder.into())
-        }
-        _ => None,
-    };
+    let destination =
+        resolve_destination(&user.jmap, input.action, input.folder_id.as_deref()).await?;
     audit::run(
         &state.db,
         &user,
@@ -458,7 +508,11 @@ async fn change_message(
                 (json!({"destroy": [&id]}), "destroyed")
             } else {
                 (
-                    json!({"update": {&id: change_patch(&input, destination.as_deref())}}),
+                    json!({
+                        "update": {
+                            &id: change_patch_action(input.action, destination.as_deref())
+                        }
+                    }),
                     "updated",
                 )
             };
@@ -468,6 +522,195 @@ async fn change_message(
         },
     )
     .await
+}
+
+fn validate_bulk_selection(input: &BulkMessageChange) -> AppResult<Vec<String>> {
+    if input.select_all {
+        if !input.ids.is_empty() {
+            return Err(AppError::invalid(
+                "mail.invalid_selection",
+                "Cannot combine select_all with explicit message ids",
+            ));
+        }
+        if input.q.as_ref().is_some_and(|q| q.len() > 1024) {
+            return Err(AppError::invalid(
+                "mail.invalid_search",
+                "Search is too long",
+            ));
+        }
+        return Ok(Vec::new());
+    }
+    if input.ids.is_empty() {
+        return Err(AppError::invalid(
+            "mail.invalid_selection",
+            "Select at least one message",
+        ));
+    }
+    let mut seen = std::collections::HashSet::with_capacity(input.ids.len());
+    let mut unique = Vec::with_capacity(input.ids.len());
+    for raw in &input.ids {
+        mail::object_id(raw)?;
+        if seen.insert(raw.as_str()) {
+            unique.push(raw.clone());
+        }
+    }
+    if unique.len() > MAX_BULK_IDS {
+        return Err(AppError::invalid(
+            "mail.bulk_limit",
+            "At most 500 messages may be selected explicitly per batch",
+        ));
+    }
+    Ok(unique)
+}
+
+async fn resolve_bulk_ids(
+    jmap: &UserJmap,
+    input: &BulkMessageChange,
+    explicit: Vec<String>,
+) -> AppResult<(Vec<String>, bool)> {
+    if !input.select_all {
+        return Ok((explicit, false));
+    }
+    if let Some(folder) = &input.folder {
+        owned_folder_jmap(jmap, folder).await?;
+    }
+    let filter = query_filter(
+        input.folder.as_deref(),
+        input.q.as_deref().filter(|q| !q.trim().is_empty()),
+    );
+    let mut seen = std::collections::HashSet::new();
+    let mut collected = Vec::new();
+    let mut position = 0usize;
+    let mut total: Option<u64> = None;
+    while collected.len() < MAX_BULK_SELECT_ALL {
+        let limit = (MAX_BULK_SELECT_ALL - collected.len()).min(BULK_QUERY_PAGE_SIZE);
+        let out = jmap
+            .call(
+                MAIL,
+                "Email/query",
+                json!({
+                    "filter": filter,
+                    "sort": [{"property": "receivedAt", "isAscending": false}],
+                    "calculateTotal": position == 0,
+                    "position": position,
+                    "limit": limit,
+                }),
+            )
+            .await?;
+        if position == 0 {
+            total = out["total"].as_u64();
+        }
+        let ids = out["ids"]
+            .as_array()
+            .ok_or_else(|| AppError::upstream("Native message ids missing"))?;
+        if ids.is_empty() {
+            break;
+        }
+        for value in ids {
+            let id = value
+                .as_str()
+                .ok_or_else(|| AppError::upstream("Native message id is not a string"))?;
+            mail::object_id(id)?;
+            if seen.insert(id.to_owned()) {
+                collected.push(id.to_owned());
+            }
+        }
+        position += ids.len();
+        if ids.len() < limit {
+            break;
+        }
+    }
+    let truncated =
+        collected.len() >= MAX_BULK_SELECT_ALL && total.is_some_and(|n| n > collected.len() as u64);
+    Ok((collected, truncated))
+}
+
+async fn execute_bulk_change(
+    jmap: &UserJmap,
+    input: &BulkMessageChange,
+) -> AppResult<BulkMutationResult> {
+    let explicit = validate_bulk_selection(input)?;
+    let destination = resolve_destination(jmap, input.action, input.folder_id.as_deref()).await?;
+    let (target_ids, truncated) = resolve_bulk_ids(jmap, input, explicit).await?;
+    let matched = u32::try_from(target_ids.len()).unwrap_or(u32::MAX);
+    if target_ids.is_empty() {
+        return Ok(BulkMutationResult {
+            matched: 0,
+            changed: 0,
+            failed: 0,
+            truncated,
+        });
+    }
+    let patch = change_patch_action(input.action, destination.as_deref());
+    let mut changed: u32 = 0;
+    let mut failed: u32 = 0;
+    for chunk in target_ids.chunks(BULK_SET_CHUNK_SIZE) {
+        let args = if matches!(input.action, MessageAction::Delete) {
+            json!({"destroy": chunk})
+        } else {
+            let mut update = serde_json::Map::with_capacity(chunk.len());
+            for id in chunk {
+                update.insert(id.clone(), patch.clone());
+            }
+            json!({"update": update})
+        };
+        let out = jmap.call(MAIL, "Email/set", args).await?;
+        let confirmed = if matches!(input.action, MessageAction::Delete) {
+            let destroyed: std::collections::HashSet<&str> = out["destroyed"]
+                .as_array()
+                .map(|items| items.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            chunk
+                .iter()
+                .filter(|id| destroyed.contains(id.as_str()))
+                .count()
+        } else {
+            let updated = out["updated"].as_object();
+            chunk
+                .iter()
+                .filter(|id| updated.is_some_and(|map| map.contains_key(id.as_str())))
+                .count()
+        };
+        let ok = u32::try_from(confirmed).unwrap_or(u32::MAX);
+        let chunk_len = u32::try_from(chunk.len()).unwrap_or(u32::MAX);
+        changed = changed.saturating_add(ok);
+        failed = failed.saturating_add(chunk_len.saturating_sub(ok));
+    }
+    Ok(BulkMutationResult {
+        matched,
+        changed,
+        failed,
+        truncated,
+    })
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/mail/messages/bulk",
+    operation_id = "user_mail_bulk_change",
+    tag = "personal mail",
+    request_body = BulkMessageChange,
+    responses((status = 200, body = BulkMutationResult), (status = 400))
+)]
+async fn bulk_change_messages(
+    State(state): State<Arc<UserState>>,
+    user: User,
+    Json(input): Json<BulkMessageChange>,
+) -> AppResult<Json<BulkMutationResult>> {
+    let result = audit::run(
+        &state.db,
+        &user,
+        "mail.message.bulk_change",
+        user.jmap.account(MAIL)?,
+        json!({
+            "action": input.action,
+            "select_all": input.select_all,
+            "id_count": input.ids.len(),
+        }),
+        execute_bulk_change(&user.jmap, &input),
+    )
+    .await?;
+    Ok(Json(result))
 }
 
 fn download(bytes: Vec<u8>, mime: &str, name: &str, inline: bool) -> AppResult<Response> {
@@ -2258,5 +2501,195 @@ mod tests {
         assert!(source_unchanged(&snapshot, &moved));
         let edited = json!({"id": "draft-1", "_native_state": "new", "subject": "y"});
         assert!(!source_unchanged(&snapshot, &edited));
+    }
+
+    #[test]
+    fn validate_bulk_selection_enforces_mode_dedup_and_bounds() {
+        let empty = BulkMessageChange {
+            action: MessageAction::Seen,
+            folder_id: None,
+            ids: Vec::new(),
+            select_all: false,
+            folder: None,
+            q: None,
+        };
+        assert_eq!(
+            validate_bulk_selection(&empty).unwrap_err().code(),
+            "mail.invalid_selection"
+        );
+
+        let mixed = BulkMessageChange {
+            action: MessageAction::Seen,
+            folder_id: None,
+            ids: vec!["m1".into()],
+            select_all: true,
+            folder: None,
+            q: None,
+        };
+        assert_eq!(
+            validate_bulk_selection(&mixed).unwrap_err().code(),
+            "mail.invalid_selection"
+        );
+
+        let dedup = BulkMessageChange {
+            action: MessageAction::Star,
+            folder_id: None,
+            ids: vec!["m1".into(), "m2".into(), "m1".into()],
+            select_all: false,
+            folder: None,
+            q: None,
+        };
+        assert_eq!(
+            validate_bulk_selection(&dedup).unwrap(),
+            vec!["m1".to_owned(), "m2".to_owned()]
+        );
+
+        let too_many = BulkMessageChange {
+            action: MessageAction::Seen,
+            folder_id: None,
+            ids: (0..=MAX_BULK_IDS).map(|i| format!("m-{i}")).collect(),
+            select_all: false,
+            folder: None,
+            q: None,
+        };
+        assert_eq!(
+            validate_bulk_selection(&too_many).unwrap_err().code(),
+            "mail.bulk_limit"
+        );
+    }
+
+    #[derive(Default)]
+    struct BulkFixture {
+        all_ids: Vec<String>,
+        reject_id: Option<String>,
+        queries: Vec<Value>,
+        sets: Vec<Value>,
+    }
+
+    async fn bulk_call(
+        axum::extract::State(shared): axum::extract::State<Arc<Mutex<BulkFixture>>>,
+        Json(req): Json<Value>,
+    ) -> Json<Value> {
+        let mut f = shared.lock().unwrap();
+        let method = req["methodCalls"][0][0].as_str().unwrap();
+        let args = &req["methodCalls"][0][1];
+        let result = match method {
+            "Mailbox/get" => {
+                let wanted = args["ids"].as_array().and_then(|ids| ids[0].as_str());
+                let list = match wanted {
+                    Some("inbox-1") => {
+                        vec![json!({"id": "inbox-1", "name": "Inbox", "role": "inbox"})]
+                    }
+                    None => vec![
+                        json!({"id": "inbox-1", "name": "Inbox", "role": "inbox"}),
+                        json!({"id": "archive-1", "name": "Archive", "role": "archive"}),
+                    ],
+                    _ => Vec::new(),
+                };
+                json!({"accountId": "mail", "list": list})
+            }
+            "Email/query" => {
+                f.queries.push(args.clone());
+                let pos = usize::try_from(args["position"].as_u64().unwrap()).unwrap();
+                let limit = usize::try_from(args["limit"].as_u64().unwrap()).unwrap();
+                let page: Vec<String> = f.all_ids.iter().skip(pos).take(limit).cloned().collect();
+                json!({
+                    "accountId": "mail",
+                    "ids": page,
+                    "total": f.all_ids.len(),
+                })
+            }
+            "Email/set" => {
+                f.sets.push(args.clone());
+                let mut updated = serde_json::Map::new();
+                if let Some(map) = args["update"].as_object() {
+                    for id in map.keys() {
+                        if f.reject_id.as_deref() != Some(id.as_str()) {
+                            updated.insert(id.clone(), json!(null));
+                        }
+                    }
+                }
+                let mut destroyed = Vec::new();
+                if let Some(list) = args["destroy"].as_array() {
+                    for v in list {
+                        if let Some(id) = v.as_str()
+                            && f.reject_id.as_deref() != Some(id)
+                        {
+                            destroyed.push(json!(id));
+                        }
+                    }
+                }
+                json!({"accountId": "mail", "updated": updated, "destroyed": destroyed})
+            }
+            other => panic!("unexpected bulk method {other}"),
+        };
+        Json(json!({"methodResponses": [[method, result, "0"]]}))
+    }
+
+    async fn bulk_setup(
+        fixture: BulkFixture,
+    ) -> (
+        UserJmap,
+        Arc<Mutex<BulkFixture>>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let shared = Arc::new(Mutex::new(fixture));
+        let router = Router::new()
+            .route("/jmap/session", get(filing_session))
+            .route("/jmap/", post(bulk_call))
+            .with_state(shared.clone());
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        let transport = JmapTransport::for_test_http(&crate::config::JmapSettings {
+            base_url: format!("http://{addr}").parse().unwrap(),
+            connect_to: None,
+        })
+        .unwrap();
+        let jmap = transport.bind("synthetic").await.unwrap();
+        (jmap, shared, server)
+    }
+
+    #[tokio::test]
+    async fn bulk_explicit_and_select_all_chunk_and_report_truncation() {
+        let all_ids: Vec<String> = (0..1050).map(|i| format!("msg-{i:04}")).collect();
+        let (jmap, fixture, server) = bulk_setup(BulkFixture {
+            all_ids,
+            reject_id: Some("msg-0005".into()),
+            ..BulkFixture::default()
+        })
+        .await;
+
+        let res = execute_bulk_change(
+            &jmap,
+            &BulkMessageChange {
+                action: MessageAction::Seen,
+                folder_id: None,
+                ids: Vec::new(),
+                select_all: true,
+                folder: Some("inbox-1".into()),
+                q: Some("report".into()),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            res,
+            BulkMutationResult {
+                matched: 1000,
+                changed: 999,
+                failed: 1,
+                truncated: true,
+            }
+        );
+        let guard = fixture.lock().unwrap();
+        assert_eq!(guard.queries.len(), 5);
+        assert_eq!(guard.sets.len(), 10);
+        drop(guard);
+        server.abort();
     }
 }

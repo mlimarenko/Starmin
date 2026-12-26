@@ -4,6 +4,40 @@ import * as React from 'react'
 import { cn } from 'cn'
 import { Tabs as TabsPrimitive } from 'radix-ui'
 
+const segmentListClass =
+  'flex items-center justify-center rounded-lg bg-muted p-0.5 text-muted-foreground'
+const segmentClass =
+  'control-focus focus-visible:-outline-offset-2 focus-visible:border-transparent relative inline-flex min-h-8 pointer-coarse:min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-sm font-medium whitespace-nowrap text-muted-foreground motion-safe:transition-colors hover:text-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm disabled:pointer-events-none disabled:opacity-50 dark:text-muted-foreground dark:hover:text-foreground dark:data-[state=active]:border-input dark:data-[state=active]:bg-input/30 dark:data-[state=active]:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4'
+
+export function SegmentedControl<T extends string>({
+  label,
+  items,
+  value,
+  onChange,
+}: {
+  label: string
+  items: readonly { value: T; label: string }[]
+  value: T
+  onChange: (value: T) => void
+}) {
+  return (
+    <div role="group" aria-label={label} className={cn(segmentListClass, 'flex-wrap')}>
+      {items.map((item) => (
+        <button
+          key={item.value}
+          type="button"
+          className={cn(segmentClass, 'flex-1')}
+          aria-pressed={item.value === value}
+          data-state={item.value === value ? 'active' : 'inactive'}
+          onClick={() => onChange(item.value)}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /**
  * Tabs keep one selected place per context. The trigger strip scrolls on its
  * own so the selected tab, its focus ring and a neighbouring close button stay
@@ -69,24 +103,37 @@ function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimi
     >
       <TabsPrimitive.List
         data-slot="tabs-list"
-        className={cn(
-          'inline-flex h-9 w-max min-w-full items-center justify-center rounded-lg bg-muted p-[3px] text-muted-foreground',
-          className,
-        )}
+        className={cn(segmentListClass, 'w-max min-w-full', className)}
         {...props}
       />
     </div>
   )
 }
 
-function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
+function TabsTrigger({
+  className,
+  onMouseDown,
+  onKeyDown,
+  onBlur,
+  ...props
+}: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
   return (
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
-      className={cn(
-        'control-focus relative inline-flex h-[calc(100%-1px)] min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all hover:text-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm disabled:pointer-events-none disabled:opacity-50 dark:text-muted-foreground dark:hover:text-foreground dark:data-[state=active]:border-input dark:data-[state=active]:bg-input/30 dark:data-[state=active]:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4',
-        className,
-      )}
+      className={cn(segmentClass, 'data-pointer-focus:focus-visible:outline-none', className)}
+      // Radix calls focus() before native mouse focus, which can match :focus-visible.
+      onMouseDown={(event) => {
+        if (event.button === 0 && !event.ctrlKey) event.currentTarget.dataset.pointerFocus = ''
+        onMouseDown?.(event)
+      }}
+      onKeyDown={(event) => {
+        delete event.currentTarget.dataset.pointerFocus
+        onKeyDown?.(event)
+      }}
+      onBlur={(event) => {
+        delete event.currentTarget.dataset.pointerFocus
+        onBlur?.(event)
+      }}
       {...props}
     />
   )

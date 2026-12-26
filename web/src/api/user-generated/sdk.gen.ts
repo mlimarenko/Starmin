@@ -94,6 +94,9 @@ import type {
   UserBrandingGetResponses,
   UserHealthData,
   UserHealthResponses,
+  UserMailBulkChangeData,
+  UserMailBulkChangeErrors,
+  UserMailBulkChangeResponses,
   UserMailChangeMessageData,
   UserMailChangeMessageResponses,
   UserMailCreateFolderData,
@@ -135,9 +138,13 @@ import type {
   UserPreferencesPutData,
   UserPreferencesPutErrors,
   UserPreferencesPutResponses,
+  UserReleaseUpdateData,
+  UserReleaseUpdateResponses,
   UserRulesDeleteData,
+  UserRulesDeleteErrors,
   UserRulesDeleteResponses,
   UserRulesGetData,
+  UserRulesGetErrors,
   UserRulesGetResponses,
   UserRulesPutData,
   UserRulesPutErrors,
@@ -583,6 +590,22 @@ export const userMailMessages = <ThrowOnError extends boolean = false>(
     ...options,
   })
 
+export const userMailBulkChange = <ThrowOnError extends boolean = false>(
+  options: Options<UserMailBulkChangeData, ThrowOnError>,
+): RequestResult<UserMailBulkChangeResponses, UserMailBulkChangeErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    UserMailBulkChangeResponses,
+    UserMailBulkChangeErrors,
+    ThrowOnError
+  >({
+    url: '/api/v1/mail/messages/bulk',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
 export const userMailMessage = <ThrowOnError extends boolean = false>(
   options: Options<UserMailMessageData, ThrowOnError>,
 ): RequestResult<UserMailMessageResponses, unknown, ThrowOnError> =>
@@ -713,23 +736,33 @@ export const userPreferencesPut = <ThrowOnError extends boolean = false>(
   })
 
 /**
+ * Compare the running build with the newest stable public release.
+ */
+export const userReleaseUpdate = <ThrowOnError extends boolean = false>(
+  options?: Options<UserReleaseUpdateData, ThrowOnError>,
+): RequestResult<UserReleaseUpdateResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<UserReleaseUpdateResponses, unknown, ThrowOnError>({
+    url: '/api/v1/release-update',
+    ...options,
+  })
+
+/**
  * Remove the panel's own script. A foreign active script is never deactivated or destroyed.
  */
 export const userRulesDelete = <ThrowOnError extends boolean = false>(
   options?: Options<UserRulesDeleteData, ThrowOnError>,
-): RequestResult<UserRulesDeleteResponses, unknown, ThrowOnError> =>
-  (options?.client ?? client).delete<UserRulesDeleteResponses, unknown, ThrowOnError>({
-    url: '/api/v1/rules',
-    ...options,
-  })
+): RequestResult<UserRulesDeleteResponses, UserRulesDeleteErrors, ThrowOnError> =>
+  (options?.client ?? client).delete<UserRulesDeleteResponses, UserRulesDeleteErrors, ThrowOnError>(
+    { url: '/api/v1/rules', ...options },
+  )
 
 /**
  * The user's delivery rules and whether the panel manages their active script.
  */
 export const userRulesGet = <ThrowOnError extends boolean = false>(
   options?: Options<UserRulesGetData, ThrowOnError>,
-): RequestResult<UserRulesGetResponses, unknown, ThrowOnError> =>
-  (options?.client ?? client).get<UserRulesGetResponses, unknown, ThrowOnError>({
+): RequestResult<UserRulesGetResponses, UserRulesGetErrors, ThrowOnError> =>
+  (options?.client ?? client).get<UserRulesGetResponses, UserRulesGetErrors, ThrowOnError>({
     url: '/api/v1/rules',
     ...options,
   })

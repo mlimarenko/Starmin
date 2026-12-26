@@ -24,7 +24,7 @@ import { ErrorState, LoadingState } from '@/components/data-state'
 import { OAuthClientsTab, RolesTab } from '@/components/native-privileged'
 import { PageHeader } from '@/components/page-header'
 import { Pagination } from '@/components/pagination'
-import { TabSelect } from '@/components/tab-select'
+import { SectionTabs } from '@/components/section-tabs'
 import { RemoteTableBody, TableColumnHead, TableToolbar } from '@/components/table/controls'
 import { MobileList, MobileListEmpty } from '@/components/table/mobile-list'
 import { TableScroll } from '@/components/table-scroll'
@@ -50,7 +50,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { TabsContent } from '@/components/ui/tabs'
 import { useI18n } from '@/i18n/provider'
 import { tableSearch } from '@/lib/search-params'
 import { pageSize } from '@/lib/pagination'
@@ -87,7 +87,7 @@ function sameAddresses(left: string[], right: string[]): boolean {
     values
       .map((value) => value.trim().toLowerCase())
       .filter(Boolean)
-      .sort()
+      .sort((a, b) => a.localeCompare(b))
   return normalize(left).join('\n') === normalize(right).join('\n')
 }
 
@@ -113,28 +113,15 @@ function NativeDirectoryPage() {
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col gap-4">
       <PageHeader title={t('nativeDirectory.title')} />
-      <Tabs
+      <SectionTabs
         activationMode="manual"
         value={active}
         onValueChange={onTabChange}
         className="min-h-0 flex-1"
+
+        label={t('nativeDirectory.title')}
+        items={tabs.map((value) => ({ value, label: t(`nativeDirectory.${value}`) }))}
       >
-        <TabSelect
-          className="md:hidden"
-          value={active}
-          onValueChange={onTabChange}
-          label={t('nativeDirectory.title')}
-          items={tabs.map((value) => ({ value, label: t(`nativeDirectory.${value}`) }))}
-        />
-        <div className="hidden md:block">
-          <TabsList aria-label={t('nativeDirectory.title')}>
-            {tabs.map((value) => (
-              <TabsTrigger key={value} value={value}>
-                {t(`nativeDirectory.${value}`)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
         {tabs.map((value) => (
           <TabsContent
             key={value}
@@ -162,7 +149,7 @@ function NativeDirectoryPage() {
             )}
           </TabsContent>
         ))}
-      </Tabs>
+      </SectionTabs>
     </div>
   )
 }

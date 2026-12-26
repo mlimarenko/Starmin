@@ -376,6 +376,7 @@ mod tests {
             login_limiter: LoginLimiter::default(),
             db,
             settings,
+            release: Arc::new(crate::release::ReleaseMonitor::new()),
         });
         axum::Router::new()
             .route("/api/v1/auth/sso/callback", get(sso_callback))

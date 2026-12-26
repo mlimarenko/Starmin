@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 
-import { LANGUAGE_STORAGE_KEY, detectLanguage, findErrorMessage } from '@/i18n'
+import { LANGUAGE_STORAGE_KEY, findErrorMessage } from '@/i18n'
 import { I18nProvider } from '@/i18n/provider'
 
 import { USER_PREFERENCES_KEY } from './preferences-api'
@@ -19,13 +19,15 @@ const sdk = vi.hoisted(() => ({
   logout: vi.fn(),
   userPreferencesGet: vi.fn(),
   userPreferencesPut: vi.fn(),
+  userReleaseUpdate: vi.fn(async () =>
+    ok({ current_version: '1.0.0', latest_version: '1.1.0', status: 'update_available' }),
+  ),
 }))
 const runtime = vi.hoisted(() => ({ setUserCsrfToken: vi.fn() }))
-const themes = vi.hoisted(() => ({ setTheme: vi.fn() }))
 
 vi.mock('@/api/user-generated/sdk.gen', () => sdk)
 vi.mock('./api', () => runtime)
-vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: themes.setTheme }) }))
+vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: vi.fn() }) }))
 vi.mock('@tanstack/react-router', () => ({
   Outlet: () => <div data-testid="outlet" />,
 }))
@@ -49,6 +51,7 @@ const profile = {
   username: 'test',
   name: 'Test',
   csrf_token: 'synthetic',
+  can_manage_rules: true,
 }
 
 const storedPreferences = {
@@ -65,26 +68,8 @@ function buttonMatching(container: HTMLElement, pattern: RegExp): HTMLButtonElem
   )
 }
 
-/** The header's language/colour-mode menus expose their purpose as the accessible name. */
 function menuTrigger(container: HTMLElement, label: string): HTMLButtonElement | null {
   return container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
-}
-
-/** Radix opens its menu on an untrusted primary pointerdown; a click alone would not. */
-async function openMenu(trigger: HTMLElement) {
-  await act(async () => {
-    trigger.dispatchEvent(
-      new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }),
-    )
-  })
-}
-
-function menuItem(text: string, role = 'menuitem'): HTMLElement {
-  const found = Array.from(document.querySelectorAll<HTMLElement>(`[role="${role}"]`)).find(
-    (element) => element.textContent === text,
-  )
-  if (!found) throw new Error(`menu item "${text}" not found`)
-  return found
 }
 
 async function mount(prefix?: string) {
@@ -113,7 +98,6 @@ async function mount(prefix?: string) {
 beforeEach(() => {
   for (const fn of Object.values(sdk)) fn.mockReset()
   runtime.setUserCsrfToken.mockReset()
-  themes.setTheme.mockReset()
   sdk.me.mockResolvedValue(ok(profile))
   sdk.config.mockResolvedValue(ok({ configured: true }))
   sdk.logout.mockResolvedValue(ok(undefined))
@@ -150,6 +134,21 @@ afterEach(() => {
 })
 
 describe('Shell session resilience', () => {
+  it('links to the stable release only when an update is available', async () => {
+    const { container, root } = await mount()
+    try {
+      await vi.waitFor(() => {
+        const footer = container.querySelector('footer')
+        expect(footer?.textContent).toContain('v1.0.0')
+        expect(footer?.querySelector('a[href$="/releases/latest"]')?.textContent).toContain(
+          'v1.1.0',
+        )
+      }, WAIT)
+    } finally {
+      await act(async () => root.unmount())
+    }
+  })
+
   it('renders one notification host and the translated export failure in the personal shell', async () => {
     const { container, root } = await mount()
     try {
@@ -244,7 +243,7 @@ describe('Shell session resilience', () => {
     }
   })
 
-  it('keeps sign-out reachable while presentation is pending and disables the preference menus', async () => {
+  it('omits header language/theme pickers while keeping sign-out reachable during pending presentation', async () => {
     let resolveGet: (value: unknown) => void = () => {}
     sdk.userPreferencesGet.mockImplementation(
       () =>
@@ -260,14 +259,19 @@ describe('Shell session resilience', () => {
           WAIT,
         )
       })
-      expect(menuTrigger(container, 'Language')?.disabled).toBe(true)
-      expect(menuTrigger(container, 'Colour mode')?.disabled).toBe(true)
+      expect(menuTrigger(container, 'Language')).toBeNull()
+      expect(menuTrigger(container, 'Colour mode')).toBeNull()
+      expect(menuTrigger(container, 'Язык')).toBeNull()
       expect(buttonMatching(container, /sign ?out|выйти/i)?.disabled).toBe(false)
       await act(async () => {
         resolveGet(ok({ ...storedPreferences }))
       })
-      await vi.waitFor(() => expect(menuTrigger(container, 'Language')?.disabled).toBe(false), WAIT)
-      expect(menuTrigger(container, 'Colour mode')?.disabled).toBe(false)
+      await vi.waitFor(
+        () => expect(container.querySelector('[data-testid="outlet"]')).not.toBeNull(),
+        WAIT,
+      )
+      expect(menuTrigger(container, 'Language')).toBeNull()
+      expect(menuTrigger(container, 'Colour mode')).toBeNull()
     } finally {
       await act(async () => root.unmount())
     }
@@ -286,7 +290,6 @@ describe('Shell session resilience', () => {
       const signOut = buttonMatching(container, /sign ?out|выйти/i)
       expect(signOut?.disabled).toBe(false)
       expect(container.querySelector('[data-testid="outlet"]')).not.toBeNull()
-      expect(menuTrigger(container, 'Language')?.disabled).toBe(true)
       expect(sdk.userPreferencesGet).toHaveBeenCalledTimes(1)
       await act(async () => signOut!.click())
       await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/sign-in'), WAIT)
@@ -299,180 +302,18 @@ describe('Shell session resilience', () => {
     }
   })
 
-  it('selects the locale through canonical persisted preferences, not the context alone', async () => {
-    const { container, root, client } = await mount()
-    try {
-      const trigger = await vi.waitFor(() => {
-        const found = menuTrigger(container, 'Language')
-        if (!found) throw new Error('language menu not rendered')
-        expect(found.disabled).toBe(false)
-        return found
-      }, WAIT)
-      await openMenu(trigger)
-      await act(async () => {
-        menuItem('Русский').click()
-        await Promise.resolve()
-      })
-      await vi.waitFor(() => expect(sdk.userPreferencesPut).toHaveBeenCalledTimes(1), WAIT)
-      // Persisted through the shared preferences document, not a context-only mutation.
-      expect(sdk.userPreferencesPut).toHaveBeenCalledWith({
-        body: { ...storedPreferences, locale: 'ru' },
-      })
-      expect(client.getQueryData(USER_PREFERENCES_KEY)).toMatchObject({ locale: 'ru' })
-      // Rendered locale follows the shared cache.
-      await vi.waitFor(() => expect(document.documentElement.lang).toBe('ru'), WAIT)
-      expect(menuTrigger(container, 'Язык')).not.toBeNull()
-
-      // A later shared-cache update does not resurrect the old language.
-      await act(async () => {
-        client.setQueryData(USER_PREFERENCES_KEY, {
-          ...storedPreferences,
-          locale: 'ru',
-          messages_per_page: 50,
-        })
-      })
-      await vi.waitFor(() => expect(document.documentElement.lang).toBe('ru'), WAIT)
-    } finally {
-      await act(async () => root.unmount())
-    }
-  })
-
-  it('returns the language to browser detection with the explicit auto choice', async () => {
-    sdk.userPreferencesGet.mockResolvedValue(ok({ ...storedPreferences, locale: 'ru' }))
+  it('hides the rules navigation link when delivery rules are restricted for the user', async () => {
+    sdk.me.mockResolvedValue(ok({ ...profile, can_manage_rules: false }))
     const { container, root } = await mount()
     try {
-      const trigger = await vi.waitFor(() => {
-        const found = menuTrigger(container, 'Язык')
-        if (!found) throw new Error('language menu not rendered')
-        expect(found.disabled).toBe(false)
-        return found
-      }, WAIT)
-      expect(trigger.textContent?.toLowerCase()).toContain('ru')
-      await openMenu(trigger)
-      await act(async () => {
-        menuItem('Авто (по браузеру)').click()
-        await Promise.resolve()
-      })
-      await vi.waitFor(() => expect(sdk.userPreferencesPut).toHaveBeenCalledTimes(1), WAIT)
-      // `auto` persists literally; the rendered language is whatever the browser reports and
-      // the device stops remembering an explicit choice.
-      expect(sdk.userPreferencesPut).toHaveBeenCalledWith({
-        body: { ...storedPreferences, locale: 'auto' },
-      })
-      const detected = detectLanguage(navigator.language)
-      await vi.waitFor(() => expect(document.documentElement.lang).toBe(detected), WAIT)
-      expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBeNull()
-    } finally {
-      await act(async () => root.unmount())
-    }
-  })
-
-  it('switches the colour mode at once and persists it with the shared writer', async () => {
-    const { container, root } = await mount()
-    try {
-      const trigger = await vi.waitFor(() => {
-        const found = menuTrigger(container, 'Colour mode')
-        if (!found) throw new Error('theme menu not rendered')
-        expect(found.disabled).toBe(false)
-        return found
-      }, WAIT)
-      await openMenu(trigger)
-      await act(async () => {
-        menuItem('Dark', 'menuitemradio').click()
-        await Promise.resolve()
-      })
-      expect(themes.setTheme).toHaveBeenCalledWith('dark')
-      await vi.waitFor(() => expect(sdk.userPreferencesPut).toHaveBeenCalledTimes(1), WAIT)
-      expect(sdk.userPreferencesPut).toHaveBeenCalledWith({
-        body: { ...storedPreferences, theme: 'dark' },
-      })
-    } finally {
-      await act(async () => root.unmount())
-    }
-  })
-
-  it('reverts the colour mode when the preference save fails', async () => {
-    sdk.userPreferencesPut.mockResolvedValue(failure(502, 'upstream.error'))
-    const { container, root } = await mount()
-    try {
-      const trigger = await vi.waitFor(() => {
-        const found = menuTrigger(container, 'Colour mode')
-        if (!found) throw new Error('theme menu not rendered')
-        expect(found.disabled).toBe(false)
-        return found
-      }, WAIT)
-      await openMenu(trigger)
-      await act(async () => {
-        menuItem('Dark', 'menuitemradio').click()
-        await Promise.resolve()
-      })
-      await vi.waitFor(() => expect(sdk.userPreferencesPut).toHaveBeenCalledTimes(1), WAIT)
-      // The optimistic application is rolled back to the stored mode once the save is refused.
-      expect(themes.setTheme).toHaveBeenCalledWith('dark')
-      await vi.waitFor(() => expect(themes.setTheme).toHaveBeenCalledWith('system'), WAIT)
-    } finally {
-      await act(async () => root.unmount())
-    }
-  })
-
-  it('reverts the language when the preference save fails', async () => {
-    sdk.userPreferencesPut.mockResolvedValue(failure(502, 'upstream.error'))
-    const { container, root } = await mount()
-    try {
-      const trigger = await vi.waitFor(() => {
-        const found = menuTrigger(container, 'Language')
-        if (!found) throw new Error('language menu not rendered')
-        expect(found.disabled).toBe(false)
-        return found
-      }, WAIT)
-      await openMenu(trigger)
-      await act(async () => {
-        menuItem('Русский').click()
-        await Promise.resolve()
-      })
-      await vi.waitFor(() => expect(sdk.userPreferencesPut).toHaveBeenCalledTimes(1), WAIT)
-      // The stored document still says en: the device must come back to it.
-      await vi.waitFor(() => expect(document.documentElement.lang).toBe('en'), WAIT)
-      expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('en')
-    } finally {
-      await act(async () => root.unmount())
-    }
-  })
-
-  it('disables the menus while a preference save is in flight', async () => {
-    let release: (value: unknown) => void = () => {}
-    sdk.userPreferencesPut.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = resolve
-        }),
-    )
-    const { container, root } = await mount()
-    try {
-      const trigger = await vi.waitFor(() => {
-        const found = menuTrigger(container, 'Language')
-        if (!found) throw new Error('language menu not rendered')
-        expect(found.disabled).toBe(false)
-        return found
-      }, WAIT)
-      await openMenu(trigger)
-      await act(async () => {
-        menuItem('Русский').click()
-        await Promise.resolve()
-      })
-      await vi.waitFor(() => expect(sdk.userPreferencesPut).toHaveBeenCalledTimes(1), WAIT)
-      // The choice applies immediately, so the menu already speaks the new language.
-      await vi.waitFor(() => expect(menuTrigger(container, 'Язык')?.disabled).toBe(true), WAIT)
-      await act(async () => {
-        release(ok({ ...storedPreferences, locale: 'ru' }))
-        await Promise.resolve()
-      })
-      await vi.waitFor(() => {
-        const saved = menuTrigger(container, 'Язык')
-        expect(saved).not.toBeNull()
-        expect(saved?.disabled).toBe(false)
-        expect(saved?.textContent?.toLowerCase()).toContain('ru')
-      }, WAIT)
+      await vi.waitFor(
+        () => expect(container.querySelector('[data-testid="outlet"]')).not.toBeNull(),
+        WAIT,
+      )
+      const hrefs = Array.from(container.querySelectorAll('nav a')).map((link) =>
+        link.getAttribute('href'),
+      )
+      expect(hrefs).toEqual(['/mail', '/contacts', '/calendar', '/preferences'])
     } finally {
       await act(async () => root.unmount())
     }

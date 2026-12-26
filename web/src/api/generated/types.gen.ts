@@ -1388,6 +1388,14 @@ export type Rate = {
     period: number;
 };
 
+export type ReleaseStatus = 'current' | 'update_available' | 'unavailable';
+
+export type ReleaseUpdate = {
+    current_version: string;
+    latest_version: string | null;
+    status: ReleaseStatus;
+};
+
 export type Report = {
     categories: Array<ReportCategory>;
     kind: string;
@@ -1480,6 +1488,22 @@ export type RoleSummary = {
 };
 
 export type RsaKeySize = 'rsa2048' | 'rsa3072' | 'rsa4096';
+
+/**
+ * One user-specific exception overriding the default webmail delivery rules policy.
+ */
+export type RulesAccessOverride = {
+    allowed: boolean;
+    username: string;
+};
+
+/**
+ * Access policy governing whether webmail users may manage personal delivery rules.
+ */
+export type RulesAccessPolicy = {
+    default_allowed: boolean;
+    overrides?: Array<RulesAccessOverride>;
+};
 
 /**
  * The rules of a mailbox and whether the panel manages its active script.
@@ -4330,6 +4354,54 @@ export type RetryResponses = {
 };
 
 export type RetryResponse = RetryResponses[keyof RetryResponses];
+
+export type ReleaseUpdateData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/release-update';
+};
+
+export type ReleaseUpdateResponses = {
+    /**
+     * OK
+     */
+    200: ReleaseUpdate;
+};
+
+export type ReleaseUpdateResponse = ReleaseUpdateResponses[keyof ReleaseUpdateResponses];
+
+export type GetRulesAccessData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/rules/access';
+};
+
+export type GetRulesAccessResponses = {
+    /**
+     * OK
+     */
+    200: RulesAccessPolicy;
+};
+
+export type GetRulesAccessResponse = GetRulesAccessResponses[keyof GetRulesAccessResponses];
+
+export type PutRulesAccessData = {
+    body: RulesAccessPolicy;
+    path?: never;
+    query?: never;
+    url: '/api/v1/rules/access';
+};
+
+export type PutRulesAccessResponses = {
+    /**
+     * OK
+     */
+    200: RulesAccessPolicy;
+};
+
+export type PutRulesAccessResponse = PutRulesAccessResponses[keyof PutRulesAccessResponses];
 
 export type RunServerActionData = {
     body: ServerActionRequest;

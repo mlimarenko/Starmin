@@ -71,7 +71,7 @@ function CleanupForm({
     (folder) => !['sent', 'drafts', 'trash'].includes(folder.role ?? ''),
   )
   const defaultFolder = (eligible.find((folder) => folder.role === 'inbox') ?? eligible[0])?.id
-  const folderIds = [...(chosenFolders ?? (defaultFolder ? [defaultFolder] : []))].sort()
+  const folderIds = [...(chosenFolders ?? (defaultFolder ? [defaultFolder] : []))].sort((left, right) => left.localeCompare(right))
   const allFolders =
     eligible.length > 0 && eligible.every((folder) => folderIds.includes(folder.id))
   const validFolders =

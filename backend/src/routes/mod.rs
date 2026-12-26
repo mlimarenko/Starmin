@@ -16,6 +16,7 @@ pub(crate) mod metrics;
 pub(crate) mod native_directory;
 pub(crate) mod preferences;
 pub(crate) mod queue;
+pub(crate) mod release;
 pub(crate) mod rules;
 pub(crate) mod server;
 pub(crate) mod spam;
@@ -82,6 +83,7 @@ pub(crate) fn user_api() -> Router<Arc<UserState>> {
         .merge(calendar::router())
         .merge(preferences::router())
         .merge(branding::user_router())
+        .merge(release::user_router())
         .merge(user_rules::router());
     Router::new()
         .route("/api/", any(not_found))
@@ -97,6 +99,7 @@ pub(crate) fn user_openapi() -> utoipa::openapi::OpenApi {
         calendar::Api::openapi(),
         preferences::Api::openapi(),
         branding::UserApi::openapi(),
+        release::UserApi::openapi(),
         user_rules::Api::openapi(),
     ] {
         doc.merge(section);
@@ -171,6 +174,7 @@ fn v1(state: Arc<AdminState>) -> Router<Arc<AdminState>> {
         .route("/auth/sso/start", get(auth::sso_start))
         .route("/auth/sso/callback", get(auth::sso_callback))
         .merge(tokens::router())
+        .merge(release::router())
         .layer(axum::middleware::from_fn(browser_credentials));
     browser
         .merge(business_router(state))
@@ -206,6 +210,7 @@ pub(crate) fn openapi() -> utoipa::openapi::OpenApi {
     let mut doc = Core::openapi();
     doc.merge(business_openapi());
     doc.merge(tokens::Api::openapi());
+    doc.merge(release::Api::openapi());
     doc.merge(mcp::Api::openapi());
     doc.merge(docs::Api::openapi());
     describe_responses(&mut doc);

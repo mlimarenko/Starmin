@@ -221,11 +221,10 @@ pub(crate) async fn reconcile_local_admin(
     .bind(login)
     .fetch_all(&mut *tx)
     .await?;
-    let actor_name = login.unwrap_or("system");
     let actor = Operator {
         user_id: 0,
-        login: actor_name.to_owned(),
-        name: actor_name.to_owned(),
+        login: "system".to_owned(),
+        name: "system".to_owned(),
         role: Role::Admin,
         delegation: None,
         csrf_token: String::new(),

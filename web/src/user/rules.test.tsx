@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LANGUAGE_STORAGE_KEY } from '@/i18n'
@@ -14,8 +15,14 @@ const api = vi.hoisted(() => ({
   saveRules: vi.fn(),
   deleteRules: vi.fn(),
 }))
+const sessionState = vi.hoisted(() => ({ can_manage_rules: true }))
 
 vi.mock('./rules-api', () => api)
+vi.mock('./session', () => ({
+  useUserSession: () => ({
+    data: { username: 'test', can_manage_rules: sessionState.can_manage_rules },
+  }),
+}))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const managedRules = {
@@ -68,14 +75,17 @@ async function confirmRemove(container: HTMLElement) {
 }
 
 async function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   await act(async () => {
     root.render(
-      <I18nProvider>
-        <RulesPage />
-      </I18nProvider>,
+      <QueryClientProvider client={client}>
+        <I18nProvider>
+          <RulesPage />
+        </I18nProvider>
+      </QueryClientProvider>,
     )
   })
   await act(async () => {
@@ -85,6 +95,7 @@ async function mount() {
 }
 
 beforeEach(() => {
+  sessionState.can_manage_rules = true
   for (const fn of Object.values(api)) fn.mockReset()
   vi.mocked(toast.error).mockReset()
   vi.mocked(toast.success).mockReset()
@@ -372,6 +383,19 @@ describe('RulesPage', () => {
         await Promise.resolve()
       })
       expect(api.deleteRules).toHaveBeenCalledTimes(2)
+    } finally {
+      await act(async () => root.unmount())
+    }
+  })
+
+  it('shows an access-denied message and skips getRules when rules access is disabled', async () => {
+    sessionState.can_manage_rules = false
+    const { container, root } = await mount()
+    try {
+      expect(api.getRules).not.toHaveBeenCalled()
+      expect(container.textContent).toContain('Delivery rules are disabled')
+      expect(container.querySelector('a[href="/mail"]')).not.toBeNull()
+      expect(container.querySelector('#rules-keep-copy')).toBeNull()
     } finally {
       await act(async () => root.unmount())
     }

@@ -135,11 +135,10 @@ impl ExchangeFailure {
 struct SessionActor<'a> {
     row: &'a SessionRow,
     ip: &'a str,
-    login: &'a str,
 }
 impl crate::audit::AuditActor for SessionActor<'_> {
     fn login(&self) -> &str {
-        self.login
+        &self.row.account_binding.0.username
     }
     fn name(&self) -> &str {
         &self.row.display_name
@@ -207,11 +206,15 @@ pub(crate) struct UserMe {
     pub(crate) name: String,
     /// Send as X-Mail-CSRF-Token on mutations. Never reuse the operator CSRF token.
     pub(crate) csrf_token: String,
+    /// Whether personal delivery rules are accessible to this user under admin policy.
+    pub(crate) can_manage_rules: bool,
 }
 
 impl LocalSession {
     pub(crate) async fn profile(self) -> AppResult<UserMe> {
-        let Self { row, tx, .. } = self;
+        let Self { row, mut tx, .. } = self;
+        let can_manage_rules =
+            crate::rules_access::is_allowed(&mut *tx, &row.account_binding.0.username).await?;
         // Release the read lock without renewing credentials or extending either expiry.
         tx.commit().await?;
         Ok(UserMe {
@@ -220,6 +223,7 @@ impl LocalSession {
             username: row.account_binding.0.username,
             name: row.display_name,
             csrf_token: row.csrf_token,
+            can_manage_rules,
         })
     }
 }
@@ -817,11 +821,7 @@ impl UserAuth {
         // under the row lock before any fallible JMAP check, without extending idle life.
         // A request still receives no user grant until the fixed native binding matches.
         if let Some(ciphertext) = renewed_ciphertext {
-            let actor = SessionActor {
-                row: &row,
-                ip: &ip,
-                login: &row.subject,
-            };
+            let actor = SessionActor { row: &row, ip: &ip };
             crate::audit::run(&state.db, &actor, "mail.auth.session.refresh", &row.subject, serde_json::json!({"issuer": row.issuer}), async {
                 sqlx::query("UPDATE mail_sessions SET token_ciphertext=$2,key_id=$3 WHERE token_hash=$1")
                     .bind(&token_hash).bind(ciphertext).bind(self.store.key_id()).execute(&mut *tx).await?;
@@ -910,11 +910,7 @@ pub(crate) async fn logout(
         ip,
         tokens: _tokens,
     } = session;
-    let actor = SessionActor {
-        row: &row,
-        ip: &ip,
-        login: &row.account_binding.0.username,
-    };
+    let actor = SessionActor { row: &row, ip: &ip };
     crate::audit::run(
         &state.db,
         &actor,
@@ -956,11 +952,7 @@ async fn invalidate_session(
     ip: &str,
     reason: &str,
 ) -> AppResult<()> {
-    let actor = SessionActor {
-        row,
-        ip,
-        login: &row.subject,
-    };
+    let actor = SessionActor { row, ip };
     crate::audit::run(
         db,
         &actor,
@@ -1630,6 +1622,7 @@ mod tests {
                 },
                 jmap: crate::jmap::JmapTransport::for_test_http(&upstream).unwrap(),
                 auth: None,
+                release: Arc::new(crate::release::ReleaseMonitor::new()),
             };
             Self {
                 auth,
@@ -1703,6 +1696,7 @@ mod tests {
                 settings: self.state.settings.clone(),
                 jmap: self.state.jmap.clone(),
                 auth: Some(auth),
+                release: Arc::new(crate::release::ReleaseMonitor::new()),
             })
         }
 
@@ -2294,9 +2288,16 @@ mod tests {
         };
         let fixture = ProtocolFixture::new(db).await;
         let token = fixture.insert(Utc::now() - Duration::seconds(1)).await;
+        let audit_start: i64 = sqlx::query_scalar("SELECT COALESCE(max(id), 0) FROM audit_log")
+            .fetch_one(&fixture.state.db)
+            .await
+            .unwrap();
         let (first, second) = tokio::join!(fixture.resolve(&token), fixture.resolve(&token));
         assert!(first.is_ok());
         assert!(second.is_ok());
+        let actor: String = sqlx::query_scalar("SELECT actor FROM audit_log WHERE id > $1 AND action = 'mail.auth.session.refresh' AND target = 'test' ORDER BY id DESC LIMIT 1")
+            .bind(audit_start).fetch_one(&fixture.state.db).await.unwrap();
+        assert_eq!(actor, "test@example.com");
         assert_eq!(
             fixture
                 .protocol

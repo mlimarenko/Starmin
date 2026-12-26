@@ -623,12 +623,11 @@ function TasksPage() {
             exportFilename="mail-reports"
             renderActions={
               hasReportActions
-                ? (report) =>
-                    canRescheduleReport(report)
-                      ? scheduleAction({ type: 'report', row: report })
-                      : canDeleteReport(report)
-                        ? deleteAction(report)
-                        : null
+                ? (report) => {
+                    if (canRescheduleReport(report))
+                      return scheduleAction({ type: 'report', row: report })
+                    return canDeleteReport(report) ? deleteAction(report) : null
+                  }
                 : undefined
             }
             mobileRow={(row) => (
@@ -654,11 +653,10 @@ function TasksPage() {
                 </p>
                 {hasReportActions ? (
                   <div className="pt-1">
-                    {canRescheduleReport(row)
-                      ? scheduleAction({ type: 'report', row })
-                      : canDeleteReport(row)
-                        ? deleteAction(row)
-                        : null}
+                    {(() => {
+                      if (canRescheduleReport(row)) return scheduleAction({ type: 'report', row })
+                      return canDeleteReport(row) ? deleteAction(row) : null
+                    })()}
                   </div>
                 ) : null}
               </div>

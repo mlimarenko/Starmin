@@ -241,7 +241,7 @@ function MailboxesTable({
                   variant="outline"
                   size="icon-sm"
                   className="shrink-0"
-                  aria-label={t('cleanup.title')}
+                  aria-label={`${t('cleanup.title')}: ${account.email}`}
                   onClick={(event) => {
                     returnFocus.capture(event.currentTarget)
                     setCleanupTarget(account)
@@ -320,7 +320,7 @@ function MailboxesTable({
                       variant="outline"
                       size="icon-sm"
                       className="xl:hidden"
-                      aria-label={t('cleanup.title')}
+                      aria-label={`${t('cleanup.title')}: ${account.email}`}
                       onClick={(event) => {
                         returnFocus.capture(event.currentTarget)
                         setCleanupTarget(account)
@@ -332,6 +332,7 @@ function MailboxesTable({
                       variant="outline"
                       size="sm"
                       className="hidden xl:inline-flex"
+                      aria-label={`${t('cleanup.title')}: ${account.email}`}
                       onClick={(event) => {
                         returnFocus.capture(event.currentTarget)
                         setCleanupTarget(account)

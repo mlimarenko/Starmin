@@ -104,8 +104,10 @@ function localHour(value) {
 function recurrenceMatches(rule, expected) {
   if (rule === null || typeof rule !== "object" || Array.isArray(rule))
     return false;
-  const keys = Object.keys(rule).sort();
-  const expectedKeys = Object.keys(expected).sort();
+  const keys = Object.keys(rule).sort((left, right) => left.localeCompare(right));
+  const expectedKeys = Object.keys(expected).sort((left, right) =>
+    left.localeCompare(right),
+  );
   return (
     keys.length === expectedKeys.length &&
     keys.every((key, index) => key === expectedKeys[index]) &&

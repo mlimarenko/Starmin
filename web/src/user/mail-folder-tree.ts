@@ -3,6 +3,26 @@ import type { Folder } from './mail-api'
 /** Separator between folder names on a rendered ancestry path. */
 const PATH_SEPARATOR = ' / '
 const STANDARD_FOLDER_ROLES = new Set(['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'])
+const FOLDER_ROLE_ORDER: Record<string, number> = {
+  inbox: 0,
+  drafts: 1,
+  sent: 2,
+  archive: 3,
+  junk: 4,
+  trash: 5,
+}
+
+/** Order standard mailbox roles first (Inbox, Drafts, Sent, Archive, Junk, Trash) while preserving relative order within each bucket. */
+export function sortFoldersByRole(folders: readonly Folder[]): Folder[] {
+  return folders
+    .map((folder, index) => ({
+      folder,
+      index,
+      rank: folder.role ? (FOLDER_ROLE_ORDER[folder.role] ?? 6) : 6,
+    }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((entry) => entry.folder)
+}
 
 /** Translate system roles for display without changing ids or custom folder names. */
 export function localizedFolders(folders: readonly Folder[], t: (key: string) => string): Folder[] {

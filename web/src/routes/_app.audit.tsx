@@ -35,6 +35,32 @@ export const Route = createFileRoute('/_app/audit')({
   component: AuditPage,
 })
 
+export function actorIdentity(entry: AuditEntry, t: (key: string) => string) {
+  if (entry.action === 'auth.recovery.reconcile' || entry.action === 'metrics.sample') {
+    return { login: t('audit.system'), name: '' }
+  }
+  if (entry.actor === 'oidc-flow' && entry.action.startsWith('mail.auth.flow.')) {
+    return { login: t('audit.beforeLogin'), name: '' }
+  }
+  return {
+    login: entry.actor || t('audit.unknown'),
+    name: entry.actor_name && entry.actor_name !== entry.actor ? entry.actor_name : '',
+  }
+}
+
+export function AuditActor({ entry }: { entry: AuditEntry }) {
+  const { t } = useI18n()
+  const actor = actorIdentity(entry, t)
+  return (
+    <span>
+      <span className="block">{actor.login}</span>
+      {actor.name ? (
+        <span className="block text-xs text-muted-foreground">{actor.name}</span>
+      ) : null}
+    </span>
+  )
+}
+
 function AuditRowDetails({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const { t } = useI18n()
   return (
@@ -68,7 +94,7 @@ function AuditRow({ entry, selection }: { entry: AuditEntry; selection: RowSelec
         />
         <TableCell className="whitespace-nowrap">{formatDateTime(entry.at)}</TableCell>
         <TableCell className="hidden whitespace-nowrap lg:table-cell">
-          {entry.actor_name || entry.actor}
+          <AuditActor entry={entry} />
         </TableCell>
         <TableCell className="max-w-40 truncate font-mono text-xs" title={entry.action}>
           {entry.action}
@@ -124,7 +150,9 @@ function AuditMobileRow({ entry, selection }: { entry: AuditEntry; selection: Ro
           {entry.action}
         </p>
         <p className="mt-0.5 text-sm break-all">{entry.target}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{entry.actor_name || entry.actor}</p>
+        <div className="mt-1 text-xs text-muted-foreground">
+          <AuditActor entry={entry} />
+        </div>
         {hasDetails ? (
           <>
             <Button
@@ -171,7 +199,17 @@ function AuditPage() {
     'audit',
     [
       { id: 'at', header: t('audit.when'), dataType: 'date', filterLabel: formatDateTime },
-      { id: 'actor', header: t('audit.actor'), className: 'hidden lg:table-cell' },
+      {
+        id: 'actor',
+        header: t('audit.actor'),
+        className: 'hidden lg:table-cell',
+        filterLabel: (value) =>
+          value === 'system'
+            ? t('audit.system')
+            : value === 'oidc-flow'
+              ? t('audit.beforeLogin')
+              : value || t('audit.unknown'),
+      },
       {
         id: 'action',
         header: t('audit.action'),
@@ -199,7 +237,12 @@ function AuditPage() {
       {
         id: 'actor',
         header: t('audit.actor'),
-        accessor: (row: AuditEntry) => row.actor_name || row.actor,
+        accessor: (row: AuditEntry) => actorIdentity(row, t).login,
+      },
+      {
+        id: 'actor_name',
+        header: t('audit.name'),
+        accessor: (row: AuditEntry) => actorIdentity(row, t).name,
       },
       { id: 'action', header: t('audit.action') },
       { id: 'target', header: t('audit.target') },

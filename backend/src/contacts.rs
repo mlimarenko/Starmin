@@ -743,6 +743,10 @@ fn import_invalid() -> AppError {
     )
 }
 
+/// Decode one framed vCard blob using native `ContactCard/parse`.
+///
+/// Wire contract (Stalwart v1.2.3): `parsed` maps each `blobId` to a JSON array
+/// of parsed `Card` objects, matching `CalendarEvent/parse`.
 pub(super) async fn parse_vcard(jmap: &UserJmap, content: Vec<u8>) -> AppResult<Value> {
     let uploaded = jmap.upload(CONTACTS, content, "text/vcard").await?;
     let blob_id = uploaded["blobId"]
@@ -768,10 +772,16 @@ pub(super) async fn parse_vcard(jmap: &UserJmap, content: Vec<u8>) -> AppResult<
         .as_object()
         .filter(|items| items.len() == 1)
         .ok_or_else(import_invalid)?;
-    parsed
+    let [card] = parsed
         .get(blob_id)
-        .filter(|card| card.is_object())
-        .cloned()
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .ok_or_else(import_invalid)?
+    else {
+        return Err(import_invalid());
+    };
+    card.is_object()
+        .then(|| card.clone())
         .ok_or_else(import_invalid)
 }
 

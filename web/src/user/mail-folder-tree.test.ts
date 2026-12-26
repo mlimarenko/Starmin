@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Folder } from './mail-api'
-import { buildFolderForest, folderPathLabel, localizedFolders } from './mail-folder-tree'
+import {
+  buildFolderForest,
+  folderPathLabel,
+  localizedFolders,
+  sortFoldersByRole,
+} from './mail-folder-tree'
 import { translate } from '@/i18n'
 
 function folder(id: string, name: string, parent_id: string | null = null, unread = 0): Folder {
@@ -98,7 +103,30 @@ describe('folder forest', () => {
     const names = buildFolderForest([folder('a', 'Same'), folder('b', 'Same')])
     expect(names.nodes.map((node) => node.folder.name)).toEqual(['Same', 'Same'])
     const empty = buildFolderForest([])
-    expect(empty.roots).toEqual([])
     expect(empty.nodes).toEqual([])
+    expect(empty.roots).toEqual([])
+  })
+
+  it('orders standard system roles canonically with Inbox first and Trash last among defaults', () => {
+    const unordered: Folder[] = [
+      { ...folder('tr', 'Trash'), role: 'trash' },
+      { ...folder('cu', 'Clients') },
+      { ...folder('dr', 'Drafts'), role: 'drafts' },
+      { ...folder('in', 'INBOX'), role: 'inbox' },
+      { ...folder('jn', 'Spam'), role: 'junk' },
+      { ...folder('sn', 'Sent'), role: 'sent' },
+      { ...folder('ar', 'Archive'), role: 'archive' },
+      { ...folder('ot', 'Zebra') },
+    ]
+    expect(sortFoldersByRole(unordered).map((f) => f.id)).toEqual([
+      'in',
+      'dr',
+      'sn',
+      'ar',
+      'jn',
+      'tr',
+      'cu',
+      'ot',
+    ])
   })
 })

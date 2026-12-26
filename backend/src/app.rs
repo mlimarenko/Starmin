@@ -30,6 +30,7 @@ use crate::directory::Directory;
 use crate::error::{AppError, ServerFailure};
 use crate::jmap::JmapTransport;
 use crate::metrics::{Metrics, MetricsSource};
+use crate::release::ReleaseMonitor;
 use crate::routes;
 use crate::stalwart::Stalwart;
 
@@ -42,6 +43,7 @@ pub(crate) struct AdminState {
     pub(crate) local_admin: Option<LocalAdmin>,
     pub(crate) sso: Option<Sso>,
     pub(crate) login_limiter: LoginLimiter,
+    pub(crate) release: Arc<ReleaseMonitor>,
 }
 
 /// User handlers receive only this projection, never the administrative state.
@@ -50,12 +52,14 @@ pub(crate) struct UserState {
     pub(crate) db: PgPool,
     pub(crate) jmap: JmapTransport,
     pub(crate) auth: Option<UserAuth>,
+    pub(crate) release: Arc<ReleaseMonitor>,
 }
 
 impl UserState {
     pub(crate) fn new(
         settings: UserSettings,
         db: PgPool,
+        release: Arc<ReleaseMonitor>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let jmap = JmapTransport::new(&settings.upstream)?;
         let auth = settings
@@ -68,6 +72,7 @@ impl UserState {
             db,
             jmap,
             auth,
+            release,
         })
     }
 }
@@ -136,6 +141,7 @@ impl AdminState {
             login_limiter: LoginLimiter::default(),
             db,
             settings,
+            release: Arc::new(ReleaseMonitor::new()),
         })
     }
 }
@@ -552,6 +558,7 @@ mod tests {
                 sso: None,
                 login_limiter: LoginLimiter::default(),
                 settings,
+                release: Arc::new(ReleaseMonitor::new()),
             });
             router(state)
         }
@@ -837,6 +844,7 @@ mod tests {
                 rules: settings.rules,
             },
             PgPoolOptions::new().connect_lazy_with(PgConnectOptions::new()),
+            Arc::new(ReleaseMonitor::new()),
         )
         .unwrap();
         user_router(Arc::new(state))

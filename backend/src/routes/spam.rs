@@ -1428,6 +1428,7 @@ mod tests {
             db: sqlx::postgres::PgPoolOptions::new()
                 .connect_lazy_with(sqlx::postgres::PgConnectOptions::new()),
             settings,
+            release: Arc::new(crate::release::ReleaseMonitor::new()),
         })
     }
 

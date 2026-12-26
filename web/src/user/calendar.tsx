@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileDown, FileUp, MoreHorizontal, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileDown, FileUp, MoreHorizontal, Plus } from 'lucide-react'
 import { ErrorState } from '@/components/data-state'
+import { SegmentedControl } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import {
@@ -485,7 +486,7 @@ export function CalendarPage() {
         <div className="grid gap-2">
           <Label htmlFor="calendar-choice">{t('calendar.calendar')}</Label>
           <Select value={calendar?.id ?? ''} onValueChange={setSelectedCalendar}>
-            <SelectTrigger id="calendar-choice" className="w-full max-w-60 min-w-0">
+            <SelectTrigger id="calendar-choice" className="w-full min-w-0 sm:w-72">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -521,31 +522,47 @@ export function CalendarPage() {
           />
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" onClick={() => navigate(-1)}>
-          {t('calendar.previous')}
-        </Button>
-        <Button
-          variant="outline"
-          onClick={() => setDate(zonedDate(new Date().toISOString(), zone))}
-        >
-          {t('calendar.today')}
-        </Button>
-        <Button variant="outline" onClick={() => navigate(1)}>
-          {t('calendar.next')}
-        </Button>
-        <div className="flex flex-wrap gap-2" role="group" aria-label={t('calendar.view')}>
-          {(['day', 'week', 'month', 'agenda'] as const).map((item) => (
-            <Button
-              key={item}
-              variant={view === item ? 'default' : 'outline'}
-              aria-pressed={view === item}
-              onClick={() => setView(item)}
-            >
-              {t(`calendar.${item}`)}
-            </Button>
-          ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center rounded-lg border bg-card p-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('calendar.previous')}
+            onClick={() => navigate(-1)}
+          >
+            <ChevronLeft aria-hidden className="size-4" />
+            <span className="sr-only">{t('calendar.previous')}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 px-3"
+            onClick={() => setDate(zonedDate(new Date().toISOString(), zone))}
+          >
+            {t('calendar.today')}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('calendar.next')}
+            onClick={() => navigate(1)}
+          >
+            <ChevronRight aria-hidden className="size-4" />
+            <span className="sr-only">{t('calendar.next')}</span>
+          </Button>
         </div>
+        <SegmentedControl
+          label={t('calendar.view')}
+          value={view}
+          onChange={setView}
+          items={(['day', 'week', 'month', 'agenda'] as const).map((item) => ({
+            value: item,
+            label: t(`calendar.${item}`),
+          }))}
+        />
       </div>
       {error ? (
         <p role="alert" className="text-destructive">

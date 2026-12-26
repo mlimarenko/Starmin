@@ -29,8 +29,10 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/i18n/provider'
+import { basePath } from '@/lib/base-path'
 import { formatUtcOffset, splitEntries } from '@/lib/format'
 
+import { useUserSession } from './session'
 import { deleteRules, getRules, saveRules } from './rules-api'
 import type {
   AutoReply,
@@ -112,6 +114,8 @@ function buildCondition(condition: DeliveryCondition): DeliveryCondition | null 
 
 export function RulesPage() {
   const { t, formatError } = useI18n()
+  const session = useUserSession()
+  const rulesAllowed = session.data?.can_manage_rules !== false
   const [view, setView] = useState<RulesView | null>(null)
   // The foreign/managed classification decides whether saving would overwrite a foreign script.
   // Until it is loaded, saving is impossible: an unknown classification must never request a
@@ -151,6 +155,7 @@ export function RulesPage() {
   }
 
   useEffect(() => {
+    if (!rulesAllowed) return
     let active = true
     getRules()
       .then((next) => {
@@ -166,7 +171,24 @@ export function RulesPage() {
     }
     // `apply` and `formatError` are stable for the life of the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [rulesAllowed])
+
+  if (!rulesAllowed) {
+    return (
+      <section
+        aria-labelledby="rules-restricted-title"
+        className="mx-auto flex w-full max-w-2xl flex-col gap-4"
+      >
+        <Alert>
+          <AlertTitle id="rules-restricted-title">{t('rules.accessDeniedTitle')}</AlertTitle>
+          <AlertDescription>{t('rules.accessDeniedDescription')}</AlertDescription>
+        </Alert>
+        <Button asChild variant="outline" className="self-start">
+          <a href={basePath('/mail')}>{t('rules.backToMail')}</a>
+        </Button>
+      </section>
+    )
+  }
 
   async function onSave() {
     // Fail closed: an unloaded or failed classification cannot authorize any save.
@@ -227,12 +249,15 @@ export function RulesPage() {
   }
 
   return (
-    <section aria-labelledby="rules-title" className="max-w-2xl space-y-6">
+    <section
+      aria-labelledby="rules-title"
+      className="mx-auto flex w-full max-w-3xl flex-col gap-5 pb-6"
+    >
       <header>
-        <h1 id="rules-title" className="text-xl font-semibold">
+        <h1 id="rules-title" className="text-xl font-semibold tracking-tight">
           {t('rules.title')}
         </h1>
-        <p className="text-muted-foreground text-sm">{t('rules.personalIntro')}</p>
+        <p className="text-sm text-muted-foreground">{t('rules.personalIntro')}</p>
       </header>
 
       {view && !view.managed ? (
@@ -254,190 +279,231 @@ export function RulesPage() {
         </Alert>
       ) : null}
 
-      <div className="flex items-center justify-between gap-3">
-        <Label htmlFor="rules-keep-copy">{t('rules.keepCopy')}</Label>
-        <Switch
-          id="rules-keep-copy"
-          checked={rules.keep_copy}
-          onCheckedChange={(checked) => setRules({ ...rules, keep_copy: checked })}
-        />
-      </div>
-
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <Label htmlFor="rules-quarantine-spam">{t('rules.quarantineSpam')}</Label>
-          <p id="rules-quarantine-hint" className="mt-1 text-xs text-muted-foreground">
-            {t('rules.spamQuarantineHint')}
-          </p>
+      <div className="overflow-hidden rounded-lg border bg-card">
+        <div className="border-b bg-muted/25 px-4 py-2.5">
+          <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            {t('rules.sections.filtering')}
+          </h2>
         </div>
-        <Switch
-          id="rules-quarantine-spam"
-          aria-describedby="rules-quarantine-hint"
-          checked={rules.quarantine_spam}
-          onCheckedChange={(checked) => setRules({ ...rules, quarantine_spam: checked })}
-        />
-      </div>
+        <div className="divide-y divide-border">
+          <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+            <Label htmlFor="rules-keep-copy">{t('rules.keepCopy')}</Label>
+            <Switch
+              id="rules-keep-copy"
+              checked={rules.keep_copy}
+              onCheckedChange={(checked) => setRules({ ...rules, keep_copy: checked })}
+            />
+          </div>
 
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">{t('rules.forwardTo')}</legend>
-        <div className="flex gap-2">
-          <Input
-            aria-label={t('rules.forwardTo')}
-            value={forwardInput}
-            onChange={(event) => setForwardInput(event.target.value)}
-            placeholder={t('rules.forwardPlaceholder')}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              const address = forwardInput.trim()
-              if (!address || rules.forward_to.includes(address)) return
-              setRules({ ...rules, forward_to: [...rules.forward_to, address] })
-              setForwardInput('')
-            }}
-          >
-            {t('rules.addForward')}
-          </Button>
-        </div>
-        <ul className="space-y-1">
-          {rules.forward_to.map((address) => (
-            <li key={address} className="flex items-center justify-between gap-2 text-sm">
-              <span>{address}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={t('rules.removeForward')}
-                onClick={() =>
-                  setRules({
-                    ...rules,
-                    forward_to: rules.forward_to.filter((item) => item !== address),
-                  })
-                }
-              >
-                {t('rules.removeForward')}
-              </Button>
-            </li>
-          ))}
-        </ul>
-        {rules.forward_to.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              <Switch
-                id="rules-window"
-                checked={windowEnabled}
-                onCheckedChange={setWindowEnabled}
-              />
-              <Label htmlFor="rules-window">{t('rules.forwardWindowEnable')}</Label>
+          <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+            <div className="min-w-0 space-y-0.5">
+              <Label htmlFor="rules-quarantine-spam">{t('rules.quarantineSpam')}</Label>
+              <p id="rules-quarantine-hint" className="text-xs text-muted-foreground">
+                {t('rules.spamQuarantineHint')}
+              </p>
             </div>
-            {windowEnabled ? (
-              <div className="grid gap-2 sm:grid-cols-2">
+            <Switch
+              id="rules-quarantine-spam"
+              aria-describedby="rules-quarantine-hint"
+              checked={rules.quarantine_spam}
+              onCheckedChange={(checked) => setRules({ ...rules, quarantine_spam: checked })}
+            />
+          </div>
+
+          <div className="grid gap-2 px-4 py-3.5">
+            <Label htmlFor="rules-extensions">{t('rules.attachmentExtensions')}</Label>
+            <Input
+              id="rules-extensions"
+              value={extensions}
+              onChange={(event) => setExtensions(event.target.value)}
+              placeholder={t('rules.attachmentExtensionsPlaceholder')}
+            />
+            <p className="text-xs text-muted-foreground">{t('rules.attachmentExtensionsHint')}</p>
+          </div>
+
+          <div className="flex flex-col gap-3 px-4 py-3.5">
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="rules-condition">{t('rules.conditionActive')}</Label>
+              <Switch
+                id="rules-condition"
+                checked={conditionEnabled}
+                onCheckedChange={setConditionEnabled}
+              />
+            </div>
+            {conditionEnabled ? (
+              <div className="grid gap-2 pt-1">
+                <Label htmlFor="rules-condition-from">{t('rules.conditionFrom')}</Label>
                 <Input
-                  type="date"
-                  aria-label={t('rules.startDate')}
-                  value={window.start_date ?? ''}
+                  id="rules-condition-from"
+                  aria-label={t('rules.conditionFrom')}
+                  value={condition.from ?? ''}
                   onChange={(event) =>
-                    setWindow({ ...window, start_date: event.target.value || null })
+                    setCondition({ ...condition, from: event.target.value || null })
                   }
                 />
+                <Label htmlFor="rules-condition-domain">{t('rules.conditionDomain')}</Label>
                 <Input
-                  type="date"
-                  aria-label={t('rules.endDate')}
-                  value={window.end_date ?? ''}
+                  id="rules-condition-domain"
+                  aria-label={t('rules.conditionDomain')}
+                  value={condition.from_domain ?? ''}
                   onChange={(event) =>
-                    setWindow({ ...window, end_date: event.target.value || null })
+                    setCondition({ ...condition, from_domain: event.target.value || null })
                   }
                 />
-                {view ? (
-                  <p className="text-muted-foreground text-xs sm:col-span-2">
-                    {t('rules.timeZoneHint', {
-                      zone: formatUtcOffset(window.utc_offset ?? view.default_utc_offset),
-                    })}
-                  </p>
-                ) : null}
+                <Label htmlFor="rules-condition-subject">{t('rules.conditionSubject')}</Label>
+                <Input
+                  id="rules-condition-subject"
+                  aria-label={t('rules.conditionSubject')}
+                  value={condition.subject_contains ?? ''}
+                  onChange={(event) =>
+                    setCondition({ ...condition, subject_contains: event.target.value || null })
+                  }
+                />
               </div>
             ) : null}
           </div>
-        ) : null}
+        </div>
+      </div>
+
+      <fieldset className="overflow-hidden rounded-lg border bg-card">
+        <div className="border-b bg-muted/25 px-4 py-2.5">
+          <legend className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            {t('rules.sections.forwarding')}
+          </legend>
+        </div>
+        <div className="divide-y divide-border">
+          <div className="space-y-3 px-4 py-3.5">
+            <Label htmlFor="rules-forward-input">{t('rules.forwardTo')}</Label>
+            <div className="flex gap-2">
+              <Input
+                id="rules-forward-input"
+                aria-label={t('rules.forwardTo')}
+                value={forwardInput}
+                onChange={(event) => setForwardInput(event.target.value)}
+                placeholder={t('rules.forwardPlaceholder')}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const address = forwardInput.trim()
+                  if (!address || rules.forward_to.includes(address)) return
+                  setRules({ ...rules, forward_to: [...rules.forward_to, address] })
+                  setForwardInput('')
+                }}
+              >
+                {t('rules.addForward')}
+              </Button>
+            </div>
+            {rules.forward_to.length > 0 ? (
+              <ul className="divide-y rounded-md border">
+                {rules.forward_to.map((address) => (
+                  <li
+                    key={address}
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-sm"
+                  >
+                    <span className="truncate font-mono text-xs">{address}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t('rules.removeForward')}
+                      onClick={() =>
+                        setRules({
+                          ...rules,
+                          forward_to: rules.forward_to.filter((item) => item !== address),
+                        })
+                      }
+                    >
+                      {t('rules.removeForward')}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+          {rules.forward_to.length > 0 ? (
+            <div className="flex flex-col gap-3 px-4 py-3.5">
+              <div className="flex items-center justify-between gap-4">
+                <Label htmlFor="rules-window">{t('rules.forwardWindowEnable')}</Label>
+                <Switch
+                  id="rules-window"
+                  checked={windowEnabled}
+                  onCheckedChange={setWindowEnabled}
+                />
+              </div>
+              {windowEnabled ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Input
+                    type="date"
+                    aria-label={t('rules.startDate')}
+                    value={window.start_date ?? ''}
+                    onChange={(event) =>
+                      setWindow({ ...window, start_date: event.target.value || null })
+                    }
+                  />
+                  <Input
+                    type="date"
+                    aria-label={t('rules.endDate')}
+                    value={window.end_date ?? ''}
+                    onChange={(event) =>
+                      setWindow({ ...window, end_date: event.target.value || null })
+                    }
+                  />
+                  {view ? (
+                    <p className="text-xs text-muted-foreground sm:col-span-2">
+                      {t('rules.timeZoneHint', {
+                        zone: formatUtcOffset(window.utc_offset ?? view.default_utc_offset),
+                      })}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </fieldset>
 
-      <div className="grid gap-2">
-        <Label htmlFor="rules-extensions">{t('rules.attachmentExtensions')}</Label>
-        <Input
-          id="rules-extensions"
-          value={extensions}
-          onChange={(event) => setExtensions(event.target.value)}
-          placeholder={t('rules.attachmentExtensionsPlaceholder')}
-        />
-        <p className="text-muted-foreground text-xs">{t('rules.attachmentExtensionsHint')}</p>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <Switch
-          id="rules-condition"
-          checked={conditionEnabled}
-          onCheckedChange={setConditionEnabled}
-        />
-        <Label htmlFor="rules-condition">{t('rules.conditionActive')}</Label>
-      </div>
-      {conditionEnabled ? (
-        <div className="grid gap-2 pl-1">
-          <Label htmlFor="rules-condition-from">{t('rules.conditionFrom')}</Label>
-          <Input
-            id="rules-condition-from"
-            aria-label={t('rules.conditionFrom')}
-            value={condition.from ?? ''}
-            onChange={(event) => setCondition({ ...condition, from: event.target.value || null })}
-          />
-          <Label htmlFor="rules-condition-domain">{t('rules.conditionDomain')}</Label>
-          <Input
-            id="rules-condition-domain"
-            aria-label={t('rules.conditionDomain')}
-            value={condition.from_domain ?? ''}
-            onChange={(event) =>
-              setCondition({ ...condition, from_domain: event.target.value || null })
-            }
-          />
-          <Label htmlFor="rules-condition-subject">{t('rules.conditionSubject')}</Label>
-          <Input
-            id="rules-condition-subject"
-            aria-label={t('rules.conditionSubject')}
-            value={condition.subject_contains ?? ''}
-            onChange={(event) =>
-              setCondition({ ...condition, subject_contains: event.target.value || null })
-            }
-          />
+      <div className="overflow-hidden rounded-lg border bg-card">
+        <div className="border-b bg-muted/25 px-4 py-2.5">
+          <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            {t('rules.sections.autoReply')}
+          </h2>
         </div>
-      ) : null}
-
-      <div className="flex items-center gap-2">
-        <Switch id="rules-auto-reply" checked={replyEnabled} onCheckedChange={setReplyEnabled} />
-        <Label htmlFor="rules-auto-reply">{t('rules.autoReply')}</Label>
-      </div>
-      {replyEnabled ? (
-        <div className="grid gap-2 pl-1">
-          {view ? (
-            <p className="text-muted-foreground text-xs">
-              {t('rules.timeZoneHint', {
-                zone: formatUtcOffset(reply.utc_offset ?? view.default_utc_offset),
-              })}
-            </p>
+        <div className="flex flex-col gap-3 px-4 py-3.5">
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor="rules-auto-reply">{t('rules.autoReply')}</Label>
+            <Switch
+              id="rules-auto-reply"
+              checked={replyEnabled}
+              onCheckedChange={setReplyEnabled}
+            />
+          </div>
+          {replyEnabled ? (
+            <div className="grid gap-2 pt-1">
+              {view ? (
+                <p className="text-xs text-muted-foreground">
+                  {t('rules.timeZoneHint', {
+                    zone: formatUtcOffset(reply.utc_offset ?? view.default_utc_offset),
+                  })}
+                </p>
+              ) : null}
+              <Label htmlFor="rules-reply-subject">{t('rules.subject')}</Label>
+              <Input
+                id="rules-reply-subject"
+                value={reply.subject}
+                onChange={(event) => setReply({ ...reply, subject: event.target.value })}
+              />
+              <Label htmlFor="rules-reply-body">{t('rules.body')}</Label>
+              <Textarea
+                id="rules-reply-body"
+                value={reply.body}
+                onChange={(event) => setReply({ ...reply, body: event.target.value })}
+              />
+            </div>
           ) : null}
-          <Label htmlFor="rules-reply-subject">{t('rules.subject')}</Label>
-          <Input
-            id="rules-reply-subject"
-            value={reply.subject}
-            onChange={(event) => setReply({ ...reply, subject: event.target.value })}
-          />
-          <Label htmlFor="rules-reply-body">{t('rules.body')}</Label>
-          <Textarea
-            id="rules-reply-body"
-            value={reply.body}
-            onChange={(event) => setReply({ ...reply, body: event.target.value })}
-          />
         </div>
-      ) : null}
+      </div>
 
       <div className="flex flex-wrap gap-2">
         <Button type="button" onClick={onSave} disabled={busy || classification !== 'ready'}>

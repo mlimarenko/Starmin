@@ -52,6 +52,6 @@ export function tableSearch(
 export function tableSelectionScope(search: Pick<TableQuery, 'q' | 'filters'>): string {
   const filters = Object.entries(filtersParam(search.filters) ?? {})
     .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, values]) => [key, [...values].sort()])
+    .map(([key, values]) => [key, [...values].sort((left, right) => left.localeCompare(right))])
   return JSON.stringify([search.q ?? '', filters])
 }

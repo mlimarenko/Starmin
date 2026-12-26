@@ -13,10 +13,20 @@
     "bulletList": "Bulleted list",
     "numberedList": "Numbered list",
     "link": "Link",
+    "keyboardHint": "Alt+F10: formatting tools. Use arrow keys to choose a tool and Escape to return to the message. Ctrl+K (Command+K on Mac): link.",
+    "insertLinkAddress": "Insert the address as a link",
+    "linkSelectedText": "Link the selected text",
+    "editLinkAddress": "Change the current link’s address",
+    "repairPastedLink": "Fix a link in the pasted content",
+    "repairPastedLinkHint": "Enter a valid https, http or mailto address.",
+    "repairPastedLinkApply": "Confirm address",
+    "repairPastedLinkFailed": "This content could not be inserted here. Choose Cancel to return to the message.",
+    "linkHint": "Enter an https, http or mailto address.",
     "linkAddress": "Web address",
     "applyLink": "Apply link",
     "removeLink": "Remove link",
     "linkInvalid": "Enter an https, http or mailto address.",
+    "linkInvalidMailto": "Check the recipient addresses in To, Cc and Bcc. Enter at least one address in To.",
     "convertToPlain": "Convert to plain text",
     "convertTitle": "Convert to plain text?",
     "convertDescription": "Formatting, links and lists will be flattened to plain text. The saved draft changes when you confirm.",
@@ -85,6 +95,20 @@
     "resizeFolders": "Folder pane width",
     "resizeMessages": "Message list width",
     "resizeHint": "Drag the divider or use the arrow keys. Double-click to reset its width.",
+    "selectAllOnPage": "Select all messages on this page",
+    "selectMessage": "Select message {{subject}}",
+    "selectedCount": "{{count}} selected",
+    "selectedAllMatching": "All {{count}} matching messages selected",
+    "selectAllMatching": "Select all {{count}} matching messages",
+    "clearSelection": "Clear selection",
+    "pageSelectedNotice": "All {{pageCount}} messages on this page are selected.",
+    "allSelectedLimitNotice": "Up to 1000 messages per batch are supported ({{total}} matching).",
+    "bulkApplied": "Updated {{changed}} of {{matched}} messages.",
+    "bulkPartial": "Updated {{changed}} messages ({{failed}} failed).",
+    "bulkPartialTruncated": "Updated {{changed}} messages ({{failed}} failed; batch limit 1000 applied).",
+    "bulkAppliedTruncated": "Updated {{changed}} messages (batch limit 1000 applied).",
+    "bulkDeleteForever": "Delete selected permanently",
+    "bulkDeleteWarning": "This permanently deletes {{count}} selected messages. This cannot be undone.",
     "folders": {
       "inbox": "Inbox",
       "sent": "Sent",
@@ -172,17 +196,35 @@
     "intro": "Display settings for your personal mailbox.",
     "language": {
       "label": "Language",
+      "description": "Interface language for navigation, messages and settings.",
       "en": "English",
       "ru": "Russian",
-      "auto": "Auto (browser language)"
+      "shortEn": "EN",
+      "shortRu": "RU",
+      "auto": "Auto (browser language)",
+      "shortAuto": "Auto"
     },
-    "theme": { "label": "Theme", "system": "System", "light": "Light", "dark": "Dark" },
-    "density": { "label": "Density", "comfortable": "Comfortable", "compact": "Compact" },
+    "theme": {
+      "label": "Theme",
+      "description": "Colour palette applied across webmail views.",
+      "system": "System",
+      "light": "Light",
+      "dark": "Dark"
+    },
+    "density": {
+      "label": "Density",
+      "description": "Row spacing inside the message list.",
+      "comfortable": "Comfortable",
+      "compact": "Compact"
+    },
     "pageSize": "Messages per page",
+    "pageSizeHint": "Number of messages loaded per list page.",
     "defaultFolder": "Open folder at sign-in",
+    "defaultFolderHint": "Folder opened automatically when you enter webmail.",
     "defaultFolderPlaceholder": "Inbox (default)",
     "folderUnavailable": "Saved folder (unavailable)",
     "save": "Save preferences",
+    "saving": "Saving changes…",
     "saved": "Preferences saved",
     "sections": { "interface": "Interface", "mail": "Mail" }
   },
@@ -877,6 +919,8 @@
   },
   "nav": {
     "menu": "Open navigation",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
     "server": "Server",
     "access": "Portal users",
     "tokens": "API tokens",
@@ -888,7 +932,7 @@
     "audit": "Audit log",
     "spam": "Anti-spam",
     "tasks": "Tasks",
-    "nativeDirectory": "Native directory"
+    "nativeDirectory": "Groups and resources"
   },
   "user": {
     "menu": "Account",
@@ -927,6 +971,24 @@
       "auditor": "Read dashboard, directory, mailbox contents and native server settings. No changes.",
       "server-admin": "Edit global spam policy and read dashboard, directory, queue and policies. No mailbox management, mail contents or panel administration.",
       "admin": "All capabilities, including mail contents, appearance and portal user access."
+    },
+    "rulesPolicy": {
+      "title": "Webmail delivery rules access",
+      "description": "Control whether webmail users can view and edit personal Sieve delivery rules.",
+      "defaultMode": "Default for all users",
+      "allowAll": "Allowed for all users",
+      "restrictAll": "Restricted for all users",
+      "overrides": "User exceptions",
+      "overridesEmpty": "No user exceptions configured.",
+      "userPlaceholder": "user@example.org or username",
+      "userLabel": "Mailbox username or address",
+      "decisionLabel": "Access rule",
+      "allow": "Allow",
+      "deny": "Deny",
+      "add": "Add exception",
+      "remove": "Remove exception for {{username}}",
+      "saved": "Delivery rules policy updated",
+      "readOnlyHint": "View only. An operator or administrator with rules access can edit this policy."
     }
   },
   "dashboard": {
@@ -1213,7 +1275,15 @@
     "saved": "Rules saved.",
     "removed": "Rules removed.",
     "deleteConfirmTitle": "Remove your delivery rules?",
-    "deleteConfirmDescription": "Your panel-managed delivery rules will be removed from the mail server. This cannot be undone."
+    "deleteConfirmDescription": "Your panel-managed delivery rules will be removed from the mail server. This cannot be undone.",
+    "accessDeniedTitle": "Delivery rules are disabled",
+    "accessDeniedDescription": "Your administrator has restricted access to personal delivery rules for this account.",
+    "backToMail": "Return to Mail",
+    "sections": {
+      "filtering": "Delivery & filtering",
+      "forwarding": "Forwarding",
+      "autoReply": "Auto-reply"
+    }
   },
   "mail": {
     "bcc": "Bcc",
@@ -1349,7 +1419,16 @@
     },
     "empty": "The queue is empty."
   },
+  "footer": {
+    "update": "{{version}} available",
+    "unavailable": "Could not check for updates",
+    "api": "API documentation"
+  },
   "audit": {
+    "system": "System",
+    "beforeLogin": "Before sign-in",
+    "name": "Name",
+    "unknown": "Not recorded",
     "title": "Audit log",
     "target": "Target",
     "actor": "Operator",
@@ -1681,7 +1760,7 @@
     "foldersFailed": "Folders could not be loaded. Close and try again."
   },
   "nativeDirectory": {
-    "title": "Native directory",
+    "title": "Groups and resources",
     "groups": "Groups",
     "resources": "Resources",
     "newGroup": "New group",
@@ -1759,6 +1838,8 @@
     "mail.invalid_id": "Invalid mail object identifier.",
     "mail.invalid_folder": "Enter a valid folder name and parent.",
     "mail.invalid_search": "The search is too long.",
+    "mail.invalid_selection": "Select at least one message.",
+    "mail.bulk_limit": "At most 500 messages can be selected manually in one batch.",
     "mail.folder_required": "Choose a destination folder.",
     "mail.thread_too_large": "This conversation exceeds 100 messages.",
     "mail.invalid_operation": "Invalid send operation key.",
@@ -1769,6 +1850,9 @@
     "preferences.default_folder": "The folder id must be 1 to 255 printable characters.",
     "rules.invalid_script": "The mail server rejected these rules. Check the addresses, dates and auto-reply text.",
     "rules.invalid_request": "Check the format of the delivery rules.",
+    "rules.invalid_user": "Enter a valid username or email address without spaces.",
+    "rules.duplicate_user": "This user already has an exception in the list.",
+    "rules.too_many_overrides": "At most 1000 user exceptions are supported.",
     "calendar.invalid": "Check the calendar fields and try again.",
     "calendar.export_limit": "The calendar export exceeds the supported size or number of calendars.",
     "calendar.export_scope": "Export is available only for events in your own calendar home, not shared calendars.",

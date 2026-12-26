@@ -41,6 +41,7 @@ export const queryKeys = {
   listAdmission: (id: string) => ['lists', id, 'admission'] as const,
   listAdmissionUpdate: (id: string) => ['list-admission-update', id] as const,
   rules: (id: string) => ['accounts', id, 'rules'] as const,
+  rulesAccess: ['rules', 'access'] as const,
   folders: (id: string) => ['accounts', id, 'mailboxes'] as const,
   messages: (id: string, filters: MessageQuery) => ['accounts', id, 'messages', filters] as const,
   message: (id: string, messageId: string) => ['accounts', id, 'messages', messageId] as const,
@@ -683,4 +684,22 @@ export function useBrandingMutations() {
     uploadFavicon: useMutation({ mutationFn: api.uploadBrandingFavicon, onSuccess: refresh }),
     clearFavicon: useMutation({ mutationFn: api.clearBrandingFavicon, onSuccess: refresh }),
   }
+}
+
+/* Delivery rules access policy */
+
+export const rulesAccessQuery = queryOptions({
+  queryKey: queryKeys.rulesAccess,
+  queryFn: api.rulesAccess,
+})
+
+export function useRulesAccessMutation() {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: api.saveRulesAccess,
+    onSuccess: (updated) => {
+      invalidate([['rules'], ['audit']])
+      return updated
+    },
+  })
 }

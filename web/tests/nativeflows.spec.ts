@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
+import type { Locator, Page } from '@playwright/test'
 import {
   test,
   expect,
@@ -88,6 +89,343 @@ test('sender identities stay contained and keyboard accessible with long labels'
     await expect(dialog).toBeHidden()
   }
 })
+
+async function openRichComposeForKeyboardTest(page: Page) {
+  await login(page)
+  let sends = 0
+  // Exercise the real browser/editor without writing test drafts or sending messages.
+  await page.route('**/api/v1/mail/drafts', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    await route.fulfill({ json: { id: randomUUID(), attachments: [] } })
+  })
+  await page.route('**/api/v1/mail/send', async (route) => {
+    sends++
+    await route.abort()
+  })
+  await page.goto('/mail')
+  await page.getByRole('button', { name: 'Compose', exact: true }).click()
+  const composer = page.getByRole('dialog', { name: 'Compose', exact: true })
+  await composer.locator('#compose-format').click()
+  await page.getByRole('option', { name: 'Rich text', exact: true }).click()
+  await expect(composer.locator('#compose-format')).toBeFocused()
+  const body = page.locator('#compose-body[contenteditable="true"]')
+  const input = page.locator('#compose-link')
+  await body.focus()
+  await page.keyboard.type('hello world')
+  await expect(body).toHaveText('hello world')
+  return { composer, body, input, sendCount: () => sends }
+}
+
+function composeSelectionOffsets(body: Locator) {
+  return body.evaluate((element) => {
+    const selection = element.ownerDocument.getSelection()
+    if (!selection?.anchorNode || !selection.focusNode) return null
+    if (!element.contains(selection.anchorNode) || !element.contains(selection.focusNode))
+      return null
+    // Measure in body text, even if removing a mark merges its DOM text nodes.
+    const prefix = element.ownerDocument.createRange()
+    prefix.selectNodeContents(element)
+    prefix.setEnd(selection.anchorNode, selection.anchorOffset)
+    const anchor = prefix.toString().length
+    prefix.setEnd(selection.focusNode, selection.focusOffset)
+    return [anchor, prefix.toString().length]
+  })
+}
+
+for (const scenario of ['format', 'edit', 'cancel', 'refuse'] as const) {
+  test(`rich compose keyboard keeps the next edit in the selected range: ${scenario}`, async ({
+    page,
+  }) => {
+    const href = 'mailto:info@col%C2%B7legi.cat'
+    const { composer, body, input, sendCount } = await openRichComposeForKeyboardTest(page)
+
+    if (scenario === 'edit') {
+      await page.keyboard.press('Home')
+      for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight')
+      await page.keyboard.press('Control+k')
+      await expect(input).toBeFocused()
+      await input.fill('https://example.org/')
+      await page.keyboard.press('Enter')
+      await expect(body).toBeFocused()
+      await expect(body.locator('a')).toHaveText('hello')
+    }
+
+    // Select only 'ell', not the entire word or link. Use the browser's native selection.
+    const backward = scenario === 'edit' || scenario === 'cancel'
+    await page.keyboard.press('Home')
+    for (let i = 0; i < (backward ? 4 : 1); i++) await page.keyboard.press('ArrowRight')
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press(backward ? 'Shift+ArrowLeft' : 'Shift+ArrowRight')
+    }
+    await expect
+      .poll(() => body.evaluate((element) => element.ownerDocument.getSelection()?.toString()))
+      .toBe('ell')
+
+    const toolbar = page.getByRole('toolbar', { name: 'Format', exact: true })
+    const tool = (name: string) => toolbar.getByRole('button', { name, exact: true })
+    await page.keyboard.press('Alt+F10')
+    await expect(tool('Bold')).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(tool('Italic')).toBeFocused()
+    if (scenario === 'format') {
+      await page.keyboard.press('Enter')
+      await expect(body.locator('em')).toHaveText('ell')
+      await expect(tool('Italic')).toBeFocused()
+      await page.keyboard.press('Escape')
+    } else {
+      for (const name of ['Bulleted list', 'Numbered list', 'Link']) {
+        await page.keyboard.press('ArrowRight')
+        await expect(tool(name)).toBeFocused()
+      }
+      await page.keyboard.press('Enter')
+      await expect(input).toBeFocused()
+      const linkDialog = page.getByRole('dialog', {
+        name: scenario === 'edit' ? 'Change the current link’s address' : 'Link the selected text',
+        exact: true,
+      })
+      await expect(linkDialog).toBeVisible()
+      await expect(linkDialog).toHaveAccessibleDescription(/https, http or mailto/)
+      await input.fill(scenario === 'refuse' ? 'mailto:info@co%C2%B7legi.cat' : href)
+      if (scenario === 'edit') {
+        await page.keyboard.press('Enter')
+        await expect(input).toBeHidden()
+        await expect(body.locator('a')).toHaveText('hello')
+        await expect(body.locator('a')).toHaveAttribute('href', href)
+      } else {
+        if (scenario === 'cancel') {
+          await page.keyboard.press('Tab')
+          await expect(
+            linkDialog.getByRole('button', { name: 'Cancel', exact: true }),
+          ).toBeFocused()
+          await page.keyboard.press('Enter')
+        } else {
+          await page.keyboard.press('Enter')
+          await expect(input).toBeFocused()
+          await expect(input).toHaveAttribute('aria-invalid', 'true')
+          await expect(linkDialog.getByRole('alert')).toContainText('Check the recipient addresses')
+          await expect(body).toHaveText('hello world')
+          await expect(body.locator('a')).toHaveCount(0)
+          await page.keyboard.press('Escape')
+          await expect(tool('Link')).toBeFocused()
+          await page.keyboard.press('Enter')
+          await expect(input).toBeFocused()
+          await expect(input).toHaveValue('')
+          await expect(input).toHaveAttribute('aria-invalid', 'false')
+          await page.keyboard.press('Escape')
+        }
+        await expect(input).toBeHidden()
+        await expect(tool('Link')).toBeFocused()
+        await expect(body).toHaveText('hello world')
+        await expect(body.locator('a')).toHaveCount(0)
+        await page.keyboard.press('Escape')
+      }
+    }
+
+    await expect(composer).toBeVisible()
+    await expect(body).toBeFocused()
+    await page.keyboard.type('x')
+    await expect(body).toHaveText('hxo world')
+    if (scenario === 'edit') {
+      await expect(body.locator('a')).toHaveText('hxo')
+      await expect(body.locator('a')).toHaveAttribute('href', href)
+    }
+    expect(sendCount()).toBe(0)
+  })
+}
+
+for (const selection of ['caret', 'forward', 'backward'] as const) {
+  test(`rich compose keyboard removes the link and preserves the next edit: ${selection}`, async ({
+    page,
+  }) => {
+    const { composer, body, input, sendCount } = await openRichComposeForKeyboardTest(page)
+    const href = 'https://example.org/'
+    await page.keyboard.press('Home')
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight')
+    await page.keyboard.press('Control+k')
+    await expect(input).toBeFocused()
+    await input.fill(href)
+    await page.keyboard.press('Enter')
+    await expect(input).toBeHidden()
+    await expect(body).toBeFocused()
+    await expect(body.locator('a')).toHaveText('hello')
+    await expect(body.locator('a')).toHaveAttribute('href', href)
+
+    const [anchor, head] =
+      selection === 'caret' ? [2, 2] : selection === 'forward' ? [1, 4] : [4, 1]
+    await page.keyboard.press('Home')
+    for (let i = 0; i < anchor; i++) await page.keyboard.press('ArrowRight')
+    for (let i = 0; i < Math.abs(head - anchor); i++) {
+      await page.keyboard.press(head < anchor ? 'Shift+ArrowLeft' : 'Shift+ArrowRight')
+    }
+    await expect.poll(() => composeSelectionOffsets(body)).toEqual([anchor, head])
+    await expect(body).toHaveAccessibleDescription(translate('en', 'personalMail.keyboardHint'))
+
+    const toolbar = page.getByRole('toolbar', { name: 'Format', exact: true })
+    const tool = (name: string) => toolbar.getByRole('button', { name, exact: true })
+    const removeName = translate('en', 'personalMail.removeLink')
+    await page.keyboard.press('Alt+F10')
+    await expect(tool('Bold')).toBeFocused()
+    for (const name of ['Italic', 'Bulleted list', 'Numbered list', 'Link', removeName]) {
+      await page.keyboard.press('ArrowRight')
+      await expect(tool(name)).toBeFocused()
+    }
+    await page.keyboard.press('Enter')
+    await expect(body.locator('a')).toHaveCount(0)
+    await expect(body).toHaveText('hello world')
+    await expect(tool(removeName)).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(composer).toBeVisible()
+    await expect(body).toBeFocused()
+    await expect.poll(() => composeSelectionOffsets(body)).toEqual([anchor, head])
+
+    await page.keyboard.press('x')
+    const expectedText = selection === 'caret' ? 'hexllo world' : 'hxo world'
+    await expect(body).toHaveText(expectedText)
+    await expect(body.locator('a')).toHaveCount(0)
+
+    const caret = Math.min(anchor, head) + 1
+    await page.keyboard.press('Control+k')
+    await expect(
+      page.getByRole('dialog', {
+        name: translate('en', 'personalMail.insertLinkAddress'),
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('')
+    await expect(input).toHaveAttribute('aria-invalid', 'false')
+    await page.keyboard.press('Escape')
+    await expect(input).toBeHidden()
+    await expect(body).toBeFocused()
+    await expect.poll(() => composeSelectionOffsets(body)).toEqual([caret, caret])
+    await expect(body).toHaveText(expectedText)
+    expect(sendCount()).toBe(0)
+  })
+}
+
+for (const action of ['confirm', 'cancel'] as const) {
+  test(`rich compose refuses an invalid Cc in HTML paste and preserves the next edit: ${action}`, async ({
+    page,
+  }) => {
+    const { composer, body, input, sendCount } = await openRichComposeForKeyboardTest(page)
+    const original = await body.innerHTML()
+    const invalid = 'mailto:ok@example.org?cc=a@example.org%2Cbad%2Cb@example.org'
+    const corrected = invalid.replace('%2Cbad%2C', '%2Ccopy@example.org%2C')
+    const pastedText = 'pasted text'
+    const html = `<strong><a href="${invalid}">pasted</a></strong><em> text</em>`
+
+    // Provide both MIME types to a real copy command, then paste with Chromium's keyboard
+    // shortcut. No clipboard permission override or synthetic paste event is needed.
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Shift+End')
+    await expect.poll(() => composeSelectionOffsets(body)).toEqual([0, 'hello world'.length])
+    await body.evaluate(
+      (element, fragment) => {
+        element.ownerDocument.addEventListener(
+          'copy',
+          (event) => {
+            event.clipboardData!.setData('text/html', fragment.html)
+            event.clipboardData!.setData('text/plain', fragment.text)
+            event.preventDefault()
+            event.stopImmediatePropagation()
+          },
+          { capture: true, once: true },
+        )
+      },
+      { html, text: pastedText },
+    )
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.keyboard.press('Home')
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowLeft')
+    await expect.poll(() => composeSelectionOffsets(body)).toEqual([4, 1])
+    await page.keyboard.press('ControlOrMeta+v')
+
+    const repair = page.getByRole('dialog', {
+      name: translate('en', 'personalMail.repairPastedLink'),
+      exact: true,
+    })
+    await expect(repair).toHaveAccessibleDescription(
+      translate('en', 'personalMail.repairPastedLinkHint'),
+    )
+    const alert = repair.getByRole('alert')
+    const invalidHint = translate('en', 'personalMail.linkInvalidMailto')
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue(invalid)
+    await expect(input).toHaveAttribute('aria-invalid', 'true')
+    await expect(input).toHaveAccessibleDescription(invalidHint)
+    await expect.poll(() => body.innerHTML()).toBe(original)
+
+    // Clear the initial error by editing, then prove that Enter refuses another invalid Cc.
+    await input.fill('mailto:ok@example.org?cc=bad')
+    await expect(input).toHaveAttribute('aria-invalid', 'false')
+    await page.keyboard.press('Enter')
+    await expect(input).toBeFocused()
+    await expect(input).toHaveAttribute('aria-invalid', 'true')
+    await expect(alert).toHaveText(invalidHint)
+    await expect.poll(() => body.innerHTML()).toBe(original)
+
+    await input.fill(corrected)
+    await expect(alert).toHaveCount(0)
+    await expect.poll(() => body.innerHTML()).toBe(original)
+    if (action === 'cancel') {
+      await page.keyboard.press('Tab')
+      await expect(repair.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+    }
+    await page.keyboard.press('Enter')
+    await expect(input).toBeHidden()
+    await expect(composer).toBeVisible()
+    await expect(body).toBeFocused()
+
+    const link = body.locator('a')
+    const end = 1 + pastedText.length
+    if (action === 'confirm') {
+      await expect(body).toHaveText(`h${pastedText}o world`)
+      await expect(link).toHaveCount(1)
+      await expect(link).toHaveText('pasted')
+      await expect(link).toHaveAttribute('href', corrected)
+      await expect(body.locator('strong')).toHaveText('pasted')
+      await expect(body.locator('em')).toHaveText('text')
+      await expect.poll(() => composeSelectionOffsets(body)).toEqual([end, end])
+    } else {
+      await expect.poll(() => body.innerHTML()).toBe(original)
+      await expect.poll(() => composeSelectionOffsets(body)).toEqual([4, 1])
+    }
+    await page.keyboard.press('x')
+    await expect(body).toHaveText(action === 'confirm' ? `h${pastedText}xo world` : 'hxo world')
+
+    // Reopen the ordinary link dialog. It must not reuse the discarded paste or its error.
+    if (action === 'confirm') {
+      await expect(link).toHaveAttribute('href', corrected)
+      await page.keyboard.press('Home')
+      await page.keyboard.press('ArrowRight')
+      await page.keyboard.press('ArrowRight')
+    } else {
+      await expect(link).toHaveCount(0)
+    }
+    await expect.poll(() => composeSelectionOffsets(body)).toEqual([2, 2])
+    const edited = await body.innerHTML()
+    await page.keyboard.press('Control+k')
+    const reopened = page.getByRole('dialog', {
+      name: translate(
+        'en',
+        action === 'confirm' ? 'personalMail.editLinkAddress' : 'personalMail.insertLinkAddress',
+      ),
+      exact: true,
+    })
+    await expect(reopened).toHaveAccessibleDescription(translate('en', 'personalMail.linkHint'))
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue(action === 'confirm' ? corrected : '')
+    await expect(input).toHaveAttribute('aria-invalid', 'false')
+    await expect(reopened.getByRole('alert')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(input).toBeHidden()
+    await expect(body).toBeFocused()
+    await expect.poll(() => composeSelectionOffsets(body)).toEqual([2, 2])
+    await expect.poll(() => body.innerHTML()).toBe(edited)
+    expect(sendCount()).toBe(0)
+  })
+}
 
 test('native recipient refusal retains the editable draft and permits only an explicit corrected send', async ({
   session,
