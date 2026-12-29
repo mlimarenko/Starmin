@@ -13,7 +13,7 @@
    Для установки нужны Bash, curl и GNU tar:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.1.0/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.1.1/install.sh | bash
    ```
 
    Установщик сам скачает и распакует релиз. Дальнейшие команды Docker Compose
@@ -80,6 +80,16 @@ TLS на внешнем прокси, а также разбор конфлик�
 [развёртывание](../deployment.md).
 
 ## Обновление прежней установки
+
+Новые установки используют `postgres:19-trixie`. Смена образа не переводит
+базу PostgreSQL 18 на версию 19. Чтобы сначала обновить только Starmin,
+оставьте `postgres:18` в `compose.yaml` и сохраните прежний том.
+Не запускайте `docker compose down -v`: эта команда удалит том с данными.
+
+Перед [переходом на PostgreSQL 19](https://www.postgresql.org/docs/19/upgrading.html)
+сделайте резервную копию без остановки сервиса и проверьте восстановление
+в отдельном томе. Используйте `pg_upgrade` или логический перенос.
+Сохраните исходный том, `.env` и `secrets/` до проверки данных и входа.
 
 Если прежний релиз публиковал слушатели напрямую на `127.0.0.1:8080` и
 `127.0.0.1:8081`, сохраните `.env`, `secrets/` и том PostgreSQL, замените

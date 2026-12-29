@@ -1,6 +1,6 @@
 {
   "name": "starmin-web",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Administration and personal webmail for Stalwart",
   "private": true,
   "license": "AGPL-3.0-only",

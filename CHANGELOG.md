@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- New Docker Compose installations use PostgreSQL 19. Existing PostgreSQL 18
+  volumes require a [major upgrade](docs/deployment.md#postgresql-18-to-19)
+  before switching the database image. Do not remove the old volume.
+
 ## 1.1.0
 
 - Return from a mailbox to the same filtered page, scroll position and

@@ -14,7 +14,7 @@ Run this in an interactive terminal with Bash, curl and GNU tar. The installer
 downloads the tagged release into a new `starmin/` directory:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.1.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.1.1/install.sh | bash
 ```
 
 Run subsequent Compose commands inside `starmin/`. If you already unpacked the
@@ -207,6 +207,18 @@ Stop panel writes while the old image runs against the restored database.
 Keep `.env`, the secret files and the PostgreSQL volume across upgrades. The
 installer only creates a fresh installation; an existing stack is managed with
 Compose.
+
+### PostgreSQL 18 to 19
+
+New installations use `postgres:19-trixie`. An image change does not convert
+an existing database. To update Starmin first, retain `postgres:18` in
+`compose.yaml` and the existing volume. Do not run `docker compose down -v`.
+
+Before switching database versions, take an online backup and verify it on a
+separate volume. Follow the [PostgreSQL major upgrade procedure](https://www.postgresql.org/docs/19/upgrading.html)
+using `pg_upgrade` or a logical transfer. Keep the original volume and
+matching `.env` and `secrets/` until you have verified the migrated database,
+operator accounts and both interfaces. Do not send writes to both databases.
 
 ### Upgrading a previous installation
 
