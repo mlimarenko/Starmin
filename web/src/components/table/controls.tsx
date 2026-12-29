@@ -193,9 +193,11 @@ function ColumnFilter<T>({
 export function TableToolbar<T>({
   controls,
   searchPlaceholder,
+  actions,
 }: {
   controls: TableControls<T>
   searchPlaceholder?: string
+  actions?: ReactNode
 }) {
   const { t } = useI18n()
   const filteredColumns = controls.columns.filter((column) => controls.filters[column.id]?.length)
@@ -212,6 +214,7 @@ export function TableToolbar<T>({
         placeholder={searchPlaceholder ?? t('common.search')}
         className="w-full min-w-0 sm:w-72"
       />
+      {actions}
       {controls.columns
         .filter((column) => column.toolbarFilter)
         .map((column) => (

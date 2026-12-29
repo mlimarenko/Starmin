@@ -62,6 +62,14 @@ export interface FolderForest {
   byId: Map<string, FolderNode>
 }
 
+/** Detached trees remain readable in navigation, but have no complete destination path. */
+export function selectableFolder(forest: FolderForest, id: string): FolderNode | undefined {
+  const node = forest.byId.get(id)
+  if (!node) return undefined
+  const root = forest.byId.get(node.ancestors[0] ?? id)
+  return root && !root.orphan && !root.cycle ? node : undefined
+}
+
 /** Human-readable ancestry for a picker, so same-name children stay unambiguous. */
 export function folderPathLabel(node: FolderNode): string {
   return node.path.join(PATH_SEPARATOR)

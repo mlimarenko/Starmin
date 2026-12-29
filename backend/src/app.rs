@@ -972,14 +972,16 @@ mod tests {
         let app = user_fixture(&fixture.0);
         // Enumerate the owning admin schema rather than maintain a second path inventory.
         let document = serde_json::to_value(routes::openapi()).unwrap();
+        let shared_reads = [
+            "/api/v1/branding",
+            "/api/v1/branding/favicon",
+            "/api/v1/release-update",
+        ];
         for path in document["paths"].as_object().unwrap().keys() {
             if path == "/api/v1/health" || path.starts_with("/api/v1/auth/") {
                 continue;
             }
-            // The public brand document is deliberately shared with the personal listener as a
-            // read-only route; its own test covers the reads. Every other administrative section
-            // must not exist there, and the shared route must refuse every mutating method.
-            if path == "/api/v1/branding" || path == "/api/v1/branding/favicon" {
+            if shared_reads.contains(&path.as_str()) {
                 continue;
             }
             let path = path
@@ -1014,7 +1016,7 @@ mod tests {
                 assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
             }
         }
-        for path in ["/api/v1/branding", "/api/v1/branding/favicon"] {
+        for path in shared_reads {
             for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
                 let response = app
                     .clone()

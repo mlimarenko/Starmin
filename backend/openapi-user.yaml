@@ -5,7 +5,7 @@ info:
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
-  version: 1.0.0
+  version: 1.1.0
 paths:
   /api/v1/auth/config:
     get:
@@ -890,16 +890,7 @@ paths:
         in: query
         required: false
         schema:
-          type:
-          - string
-          - 'null'
-      - name: q
-        in: query
-        required: false
-        schema:
-          type:
-          - string
-          - 'null'
+          type: string
       - name: page
         in: query
         required: false
@@ -914,6 +905,14 @@ paths:
           type: integer
           format: int32
           minimum: 0
+      - name: X-Mail-Search
+        in: header
+        description: Base64-encoded UTF-8 search text, up to 1024 decoded bytes
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
       responses:
         '200':
           description: OK

@@ -84,6 +84,13 @@ parent. A broken
 native parent graph does not hide mail: a folder whose parent is missing or part of a parent
 cycle is shown as a detached root rather than silently dropped or given an invented ancestry.
 System folders use translated role labels; custom folder names and all native IDs stay unchanged.
+
+Opening a message preserves the list position in browser history. The URL
+contains folder and message IDs and the page number, not the search text.
+Personal mail clients send search text as Base64-encoded UTF-8 in the
+`X-Mail-Search` header of `GET /api/v1/mail/messages`, not as a `q` parameter.
+Use HTTPS and exclude this header from request logs. Base64 is not encryption.
+
 On desktop, the folder and message-list dividers can be dragged or focused and resized with
 the arrow keys. Double-clicking a divider restores its default position. Panel sizes are
 remembered in browser storage, not in the mailbox; unavailable storage does not prevent reading.

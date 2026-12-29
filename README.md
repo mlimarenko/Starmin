@@ -13,9 +13,11 @@
 </p>
 
 <p align="center">
-  <a href="./docs/webmail.md"><img src="https://img.shields.io/badge/Stalwart-JMAP-087f8c?style=flat-square" alt="Stalwart JMAP"></a>
-  <a href="./backend/Cargo.toml"><img src="https://img.shields.io/badge/Rust-Axum-b84f2b?style=flat-square&amp;logo=rust" alt="Rust and Axum"></a>
-  <a href="./web/package.json"><img src="https://img.shields.io/badge/React-TypeScript-3178c6?style=flat-square&amp;logo=react" alt="React and TypeScript"></a>
+  <a href="./docs/webmail.md"><img src="https://img.shields.io/badge/Stalwart-1.2.3%20JMAP-087f8c?style=flat-square" alt="Stalwart 1.2.3 JMAP"></a>
+  <a href="./backend/Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.101.0%20%C2%B7%20Axum%200.8.9-b84f2b?style=flat-square&amp;logo=rust" alt="Rust 1.101.0 and Axum 0.8.9"></a>
+  <a href="./web/package.json"><img src="https://img.shields.io/badge/React-19.3.1%20%C2%B7%20TypeScript%206.0.3-3178c6?style=flat-square&amp;logo=react" alt="React 19.3.1 and TypeScript 6.0.3"></a>
+  <a href="./compose.yaml"><img src="https://img.shields.io/badge/PostgreSQL-18-4169e1?style=flat-square&amp;logo=postgresql" alt="PostgreSQL 18"></a>
+  <a href="./compose.yaml"><img src="https://img.shields.io/badge/Nginx-1.30.9-009639?style=flat-square&amp;logo=nginx" alt="Nginx 1.30.9"></a>
   <a href="./docs/api-tokens.md"><img src="https://img.shields.io/badge/API-REST%20%2B%20MCP-7050ac?style=flat-square&amp;logo=modelcontextprotocol" alt="REST and MCP API"></a>
 </p>
 
@@ -27,6 +29,11 @@ Mailbox owners use [webmail](./docs/webmail.md) to read messages, manage contact
 and plan their calendars. Operators manage accounts and delivery in a separate
 [admin panel](./docs/operations.md). Both apps connect to your existing Stalwart
 server, where the directory and messages stay.
+
+CI diagnostics run separately from publication. Request tests and coverage with
+a web or API pipeline on the protected default branch using `checks=tests`.
+SonarQube and Trivy run on their respective weekly schedules; the image scan uses
+an image built in the same pipeline with a snapshot version.
 
 ![Starmin demo: personal webmail followed by the administration panel](./docs/starmin.gif)
 
@@ -51,7 +58,7 @@ the admin role and the `impersonate` permission.
 Run this in a terminal from the directory where you want to create `starmin/`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.0.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.1.0/install.sh | bash
 ```
 
 Enter the Stalwart URL, service login and password, then choose a local admin

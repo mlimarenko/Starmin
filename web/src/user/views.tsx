@@ -1,5 +1,8 @@
 import { lazy, Suspense, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useI18n } from '@/i18n/provider'
+import { loadUserSession, userSessionKey } from './session'
+import { usePreferencesQuery } from './preferences-api'
 
 const MailPage = lazy(() => import('./mail').then((module) => ({ default: module.MailPage })))
 const ContactsPage = lazy(() =>
@@ -29,9 +32,15 @@ function PageBoundary({ children }: { children: ReactNode }) {
 }
 
 export function MailView() {
+  // Observe the shell's verified identity without starting another session request.
+  const session = useQuery({ queryKey: userSessionKey, queryFn: loadUserSession, enabled: false })
+  const preferences = usePreferencesQuery()
+  const { t } = useI18n()
+  if (!session.data || preferences.isPending) return <p role="status">{t('common.loading')}</p>
+  const owner = JSON.stringify([session.data.issuer, session.data.subject])
   return (
     <PageBoundary>
-      <MailPage />
+      <MailPage key={owner} owner={owner} />
     </PageBoundary>
   )
 }

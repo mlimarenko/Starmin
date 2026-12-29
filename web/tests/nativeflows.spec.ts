@@ -561,7 +561,7 @@ test('compose sends plaintext with an attachment once, hides Bcc and files nativ
         async () => {
           const list = await sdk.userMailMessages({
             client: recipient.client,
-            query: { q: subject },
+            headers: { 'X-Mail-Search': Buffer.from(subject).toString('base64') },
           })
           messageId = list.data?.items.find((message) => message.subject === subject)?.id
           return Boolean(messageId)

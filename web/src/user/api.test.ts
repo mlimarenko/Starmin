@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 
-const sdk = vi.hoisted(() => ({ me: vi.fn(), config: vi.fn(), logout: vi.fn() }))
+const sdk = vi.hoisted(() => ({
+  me: vi.fn(),
+  config: vi.fn(),
+  logout: vi.fn(),
+  userMailMessages: vi.fn(),
+}))
 vi.mock('@/api/user-generated/sdk.gen', () => sdk)
 
 import { createClientConfig, setUserCsrfToken, setUserDataUnauthorizedHandler } from './api'
+import { listMessages } from './mail-api'
 import { clearUserSession, userSessionKey, verifyUserSession } from './session'
 
 const origin = 'https://mail.example.com'
@@ -76,6 +82,17 @@ afterEach(() => {
 })
 
 describe('personal API local-session boundary', () => {
+  it('keeps UTF-8 mail searches out of the request URL and browser cache', async () => {
+    sdk.userMailMessages.mockResolvedValue({ data: { items: [] }, response: new Response() })
+    const q = 'café & tea'
+    await listMessages({ folder: 'inbox', page: 2, q })
+    expect(sdk.userMailMessages).toHaveBeenCalledWith({
+      query: { folder: 'inbox', page: 2 },
+      headers: { 'X-Mail-Search': Buffer.from(q).toString('base64') },
+      cache: 'no-store',
+    })
+  })
+
   it('preserves logout CSRF and does not redirect merely because native data returns 401', async () => {
     const requests: Request[] = []
     vi.stubGlobal(

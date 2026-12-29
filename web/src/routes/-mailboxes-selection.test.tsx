@@ -418,20 +418,18 @@ describe('Mailbox selection actions', () => {
     }
   })
 
-  it('keeps the description column on wide viewports without a sorting explainer', async () => {
+  it('shows the description column by default without a sorting explainer', async () => {
     const { client, root, container } = await renderPage()
     try {
       const heading = [...container.querySelectorAll('th')].find((cell) =>
         cell.textContent?.includes('Description'),
       )!
       expect(heading).toBeDefined()
-      expect(heading.className).toContain('hidden')
-      expect(heading.className).toContain('xl:table-cell')
+      expect(heading.className).not.toContain('hidden')
       const ownerCell = [...container.querySelectorAll('td')].find((cell) =>
         cell.textContent?.includes('Пример очень длинного имени'),
       )!
-      expect(ownerCell.className).toContain('hidden')
-      expect(ownerCell.className).toContain('xl:table-cell')
+      expect(ownerCell.className).not.toContain('hidden')
       expect(ownerCell.className).toContain('whitespace-normal')
       expect(container.textContent).not.toContain('Used is sorted by quota percentage, not bytes.')
     } finally {

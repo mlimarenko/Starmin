@@ -13,7 +13,7 @@
    Для установки нужны Bash, curl и GNU tar:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.0.0/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.1.0/install.sh | bash
    ```
 
    Установщик сам скачает и распакует релиз. Дальнейшие команды Docker Compose

@@ -8,7 +8,7 @@ die() {
 }
 
 if [[ -z ${BASH_SOURCE[0]:-} ]]; then
-  version='1.0.0'
+  version='1.1.0'
   [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Use install.sh from a published release.'
   [[ ! -L starmin ]] || die 'Refusing to install into a symbolic link.'
   if [[ -f starmin/.env && -f starmin/compose.yaml ]]; then

@@ -208,9 +208,7 @@ export function parseSupportedLink(href: string): URL | null {
 function validMailtoQuery(search: string, hasTo: boolean): boolean {
   for (const field of search.slice(1).split('&')) {
     const separator = field.indexOf('=')
-    const name = decodeURIComponent(
-      separator < 0 ? field : field.slice(0, separator),
-    ).toLowerCase()
+    const name = decodeURIComponent(separator < 0 ? field : field.slice(0, separator)).toLowerCase()
     if (name !== 'to' && name !== 'cc' && name !== 'bcc') continue
     if (separator < 0 || !validMailtoRecipients(field.slice(separator + 1))) return false
     if (name === 'to') hasTo = true

@@ -14,7 +14,7 @@ Run this in an interactive terminal with Bash, curl and GNU tar. The installer
 downloads the tagged release into a new `starmin/` directory:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.0.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mlimarenko/Starmin/v1.1.0/install.sh | bash
 ```
 
 Run subsequent Compose commands inside `starmin/`. If you already unpacked the

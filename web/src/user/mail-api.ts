@@ -47,8 +47,14 @@ export const renameFolder = async (id: string, body: FolderWrite) =>
   unwrap(await userMailRenameFolder({ path: { id }, body }))
 export const deleteFolder = async (id: string) =>
   unwrap(await userMailDeleteFolder({ path: { id } }))
-export const listMessages = async (query: UserMailMessagesData['query']) =>
-  unwrap(await userMailMessages({ query }))
+export const listMessages = async (input: UserMailMessagesData['query'] & { q?: string }) => {
+  const { q, ...query } = input ?? {}
+  // Keep the search out of request targets and access logs. Headers require ASCII.
+  const headers = q
+    ? { 'X-Mail-Search': btoa(String.fromCharCode(...new TextEncoder().encode(q))) }
+    : undefined
+  return unwrap(await userMailMessages({ query, headers, cache: 'no-store' }))
+}
 export const getMessage = async (id: string, remote = false) =>
   unwrap(await userMailMessage({ path: { id }, query: { remote } }))
 export const changeMessage = async (id: string, body: MessageChange) =>

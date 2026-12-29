@@ -30,6 +30,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TabsContent } from '@/components/ui/tabs'
 import { useI18n } from '@/i18n/provider'
+import { useMailboxBack } from '@/lib/mailbox-return'
 
 export const Route = createFileRoute('/_app/mailboxes/$id')({
   remountDeps: ({ params }) => params.id,
@@ -53,24 +54,37 @@ function MailboxPage() {
   const [deleteConfirm, setDeleteConfirm] = useState('')
   const returnFocus = useDialogReturnFocus()
 
-  if (account.isLoading) return <LoadingState rows={6} />
-  if (account.isError) {
-    return <ErrorState error={account.error} onRetry={() => void account.refetch()} />
+  const destination = useMailboxBack(id)
+  const back = (
+    <Link
+      {...destination}
+      className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+    >
+      <ArrowLeft className="size-4" aria-hidden />
+      {t('mailboxes.title')}
+    </Link>
+  )
+  if (account.isLoading || account.isError || !account.data) {
+    return (
+      <div className="flex flex-col gap-2">
+        {back}
+        {account.isLoading ? (
+          <LoadingState rows={6} />
+        ) : account.isError ? (
+          <ErrorState error={account.error} onRetry={() => void account.refetch()} />
+        ) : (
+          <EmptyState message={t('mailbox.notFound')} />
+        )}
+      </div>
+    )
   }
-  if (!account.data) return <EmptyState message={t('mailbox.notFound')} />
 
   const data = account.data
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
       <div className="flex shrink-0 flex-col gap-2">
-        <Link
-          to="/mailboxes"
-          className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          {t('mailboxes.title')}
-        </Link>
+        {back}
         <PageHeader
           title={data.email}
           badges={
@@ -257,7 +271,7 @@ function MailboxPage() {
                   {
                     onSuccess: () => {
                       toast.success(t('mailbox.saved'))
-                      void navigate({ to: '/mailboxes' })
+                      void navigate(destination)
                     },
                   },
                 )

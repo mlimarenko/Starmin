@@ -47,6 +47,10 @@ pub(crate) fn router() -> Router<Arc<UserState>> {
         .route("/mail/uploads", post(upload))
         .route("/mail/send", post(send))
         .route("/mail/operations/{id}", get(operation))
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        ))
         .layer(DefaultBodyLimit::max(36 * 1024 * 1024))
 }
 
@@ -61,9 +65,10 @@ pub(crate) fn router() -> Router<Arc<UserState>> {
 pub(crate) struct Api;
 
 #[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct MailQuery {
     pub(crate) folder: Option<String>,
-    pub(crate) q: Option<String>,
     #[serde(default)]
     pub(crate) page: u32,
     #[serde(default = "default_per_page")]
@@ -347,16 +352,39 @@ async fn delete_folder(
     .await
 }
 
+fn search_header(value: &HeaderValue) -> AppResult<String> {
+    STANDARD
+        .decode(value.as_bytes())
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .ok_or_else(|| AppError::invalid("mail.invalid_search", "Invalid search encoding"))
+}
+
+#[test]
+fn private_search_accepts_utf8_and_rejects_malformed_input() {
+    let encoded = HeaderValue::from_str(&STANDARD.encode("caf\u{e9}")).unwrap();
+    assert_eq!(search_header(&encoded).unwrap(), "caf\u{e9}");
+    assert!(search_header(&HeaderValue::from_static("!!!")).is_err());
+}
+
 #[utoipa::path(get, path = "/api/v1/mail/messages", operation_id = "user_mail_messages", tag = "personal mail",
-    params(MailQuery), responses((status = 200, body = Page<PersonalSummary>)))]
+    params(MailQuery, ("X-Mail-Search" = Option<String>, Header, description = "Base64-encoded UTF-8 search text, up to 1024 decoded bytes")),
+    responses((status = 200, body = Page<PersonalSummary>)))]
 async fn messages(
     user: User,
-    Query(input): Query<MailQuery>,
+    headers: axum::http::HeaderMap,
+    query: Result<Query<MailQuery>, axum::extract::rejection::QueryRejection>,
 ) -> AppResult<Json<Page<PersonalSummary>>> {
+    let Query(input) =
+        query.map_err(|_| AppError::invalid("mail.invalid_query", "Invalid mail query"))?;
+    let search = headers
+        .get("x-mail-search")
+        .map(search_header)
+        .transpose()?;
     if let Some(folder) = &input.folder {
         owned_folder(&user, folder).await?;
     }
-    if input.q.as_ref().is_some_and(|q| q.len() > 1024) {
+    if search.as_ref().is_some_and(|q| q.len() > 1024) {
         return Err(AppError::invalid(
             "mail.invalid_search",
             "Search is too long",
@@ -364,7 +392,7 @@ async fn messages(
     }
     let limit = input.per_page.clamp(1, 100);
     let out = user.jmap.call(MAIL, "Email/query", json!({
-        "filter": query_filter(input.folder.as_deref(), input.q.as_deref().filter(|q| !q.trim().is_empty())),
+        "filter": query_filter(input.folder.as_deref(), search.as_deref().filter(|q| !q.trim().is_empty())),
         "sort": [{"property": "receivedAt", "isAscending": false}], "calculateTotal": true,
         "position": input.page.saturating_mul(limit), "limit": limit})).await?;
     let ids = out["ids"]

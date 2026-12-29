@@ -6,6 +6,7 @@
 //! expression table and every caller value binds as a parameter, so no request text — including
 //! a column name — ever reaches the statement.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
@@ -102,6 +103,25 @@ fn escape_like(text: &str) -> String {
         .replace('_', "\\_")
 }
 
+/// Resolve only explicitly linked mail addresses with a unique portal login.
+/// The original audit record remains immutable and searchable.
+fn push_source(builder: &mut QueryBuilder<Postgres>, aliases: &BTreeMap<String, String>) {
+    if aliases.is_empty() {
+        builder.push(" FROM (SELECT a.*, a.actor AS recorded_actor FROM audit_log a) AS events");
+        return;
+    }
+    builder.push(" FROM (SELECT a.id, a.at, a.action, a.target, a.outcome, a.error, a.client_ip,
+        a.actor AS recorded_actor, COALESCE(p.login, a.actor) AS actor,
+        COALESCE(p.display_name, a.actor_name) AS actor_name,
+        CASE WHEN p.login IS NULL THEN a.details ELSE jsonb_build_object(
+            'recorded_actor', a.actor, 'recorded_name', a.actor_name, 'event', a.details) END AS details
+        FROM audit_log a LEFT JOIN (
+          SELECT login, min(display_name) AS display_name FROM users GROUP BY login HAVING count(*) = 1
+        ) p ON p.login = (");
+    builder.push_bind(sqlx::types::Json(aliases.clone()));
+    builder.push("::jsonb ->> a.actor)) AS events");
+}
+
 /// Append the WHERE conditions for `q` and `filters`.
 ///
 /// `q` is one OR over every allowlisted expression; each filtered column is one OR over its
@@ -120,6 +140,8 @@ fn push_where(builder: &mut QueryBuilder<Postgres>, filters: &Filters, needle: O
             builder.push(format!("{expression} ILIKE "));
             builder.push_bind(pattern.clone()).push(" ESCAPE '\\'");
         }
+        builder.push(" OR recorded_actor ILIKE ");
+        builder.push_bind(pattern.clone()).push(" ESCAPE '\\'");
         builder.push(" OR actor_name ILIKE ");
         builder.push_bind(pattern).push(" ESCAPE '\\'");
         builder.push(")");
@@ -170,11 +192,17 @@ pub(crate) async fn list(
     Query(params): Query<TableParams>,
 ) -> AppResult<Json<Page<AuditEntry>>> {
     op.require(Capability::ViewAudit)?;
-    Ok(Json(query(&state.db, &params).await?))
+    Ok(Json(
+        query(&state.db, &params, &state.settings.audit_aliases).await?,
+    ))
 }
 
 /// Bind the validated request into SQL and read one page.
-async fn query(db: &PgPool, params: &TableParams) -> AppResult<Page<AuditEntry>> {
+async fn query(
+    db: &PgPool,
+    params: &TableParams,
+    aliases: &BTreeMap<String, String>,
+) -> AppResult<Page<AuditEntry>> {
     let columns = column_names();
     let filters = parse_filters(params.filters.as_deref(), &columns)?;
     let needle = crate::table_query::needle(params.q.as_deref())?;
@@ -192,14 +220,15 @@ async fn query(db: &PgPool, params: &TableParams) -> AppResult<Page<AuditEntry>>
     let per_page = params.per_page.clamp(1, 200);
     let offset = i64::from(params.page) * i64::from(per_page);
 
-    let mut count = QueryBuilder::new("SELECT count(*) FROM audit_log");
+    let mut count = QueryBuilder::new("SELECT count(*)");
+    push_source(&mut count, aliases);
     push_where(&mut count, &filters, needle.as_deref());
     let total: i64 = count.build_query_scalar().fetch_one(db).await?;
 
     let mut select = QueryBuilder::new(
-        "SELECT id, at, actor, actor_name, action, target, details, outcome, error, client_ip \
-         FROM audit_log",
+        "SELECT id, at, actor, actor_name, action, target, details, outcome, error, client_ip",
     );
+    push_source(&mut select, aliases);
     push_where(&mut select, &filters, needle.as_deref());
     push_order(&mut select, column, direction);
     select.push(" LIMIT ");
@@ -223,7 +252,9 @@ pub(crate) async fn audit_facets(
     Query(params): Query<FacetQuery>,
 ) -> AppResult<Json<TableFacetPage>> {
     op.require(Capability::ViewAudit)?;
-    Ok(Json(facet_query(&state.db, &params).await?))
+    Ok(Json(
+        facet_query(&state.db, &params, &state.settings.audit_aliases).await?,
+    ))
 }
 
 /// Group one column in SQL and page the resulting options.
@@ -232,7 +263,11 @@ pub(crate) async fn audit_facets(
 /// so a log with many distinct values never loads every group into memory. The total is the
 /// number of distinct option values after the option `search`, and the page is bounded by
 /// [`crate::table_query::MAX_FACET_PER_PAGE`].
-async fn facet_query(db: &PgPool, params: &FacetQuery) -> AppResult<TableFacetPage> {
+async fn facet_query(
+    db: &PgPool,
+    params: &FacetQuery,
+    aliases: &BTreeMap<String, String>,
+) -> AppResult<TableFacetPage> {
     let column = column_name(&params.column)?;
     let expression = column_text_sql(column)?;
     let columns = column_names();
@@ -245,7 +280,8 @@ async fn facet_query(db: &PgPool, params: &FacetQuery) -> AppResult<TableFacetPa
     // Distinct options after the option search, counted in SQL.
     let mut count = QueryBuilder::new("SELECT count(DISTINCT COALESCE(");
     count.push(expression);
-    count.push(", '')) FROM audit_log");
+    count.push(", ''))");
+    push_source(&mut count, aliases);
     push_where(&mut count, &filters, needle.as_deref());
     push_option_search(&mut count, expression, search.as_deref());
     let total: i64 = count.build_query_scalar().fetch_one(db).await?;
@@ -256,7 +292,8 @@ async fn facet_query(db: &PgPool, params: &FacetQuery) -> AppResult<TableFacetPa
 
     let mut page = QueryBuilder::new("SELECT COALESCE(");
     page.push(expression);
-    page.push(", '') AS value, count(*) AS count FROM audit_log");
+    page.push(", '') AS value, count(*) AS count");
+    push_source(&mut page, aliases);
     push_where(&mut page, &filters, needle.as_deref());
     push_option_search(&mut page, expression, search.as_deref());
     page.push(" GROUP BY 1 ORDER BY value ASC LIMIT ");
@@ -328,6 +365,13 @@ mod tests {
     mod database_tests {
         use super::*;
         use crate::scratch;
+
+        async fn query(db: &PgPool, params: &TableParams) -> AppResult<Page<AuditEntry>> {
+            super::query(db, params, &BTreeMap::new()).await
+        }
+        async fn facet_query(db: &PgPool, params: &FacetQuery) -> AppResult<TableFacetPage> {
+            super::facet_query(db, params, &BTreeMap::new()).await
+        }
 
         async fn seed(db: &PgPool, scope: &str) {
             for index in 0..12 {
@@ -401,6 +445,45 @@ mod tests {
             assert_eq!(query(&db, &p).await.unwrap().total, 12);
             cleanup(&db, &scope).await;
         }
+        #[tokio::test]
+        async fn explicitly_linked_mail_and_admin_events_share_one_filter() {
+            let db = match scratch::pool().await {
+                Ok(db) => db,
+                Err(skip) => return skip.skip("audit aliases"),
+            };
+            let login = scratch::scope("audit-linked");
+            let address = format!("{login}@example.com");
+            let other = format!("{login}@example.org");
+            let aliases = BTreeMap::from([(address.clone(), login.clone())]);
+            sqlx::query("INSERT INTO users (issuer, subject, login, display_name) VALUES ('test', $1, $1, 'Alex')").bind(&login).execute(&db).await.unwrap();
+            for actor in [&login, &address, &other] {
+                sqlx::query("INSERT INTO audit_log (actor, actor_name, action, target, outcome) VALUES ($1, $1, 'mail.auth.session', $2, 'ok')").bind(actor).bind(&login).execute(&db).await.unwrap();
+            }
+            let options = super::facet_query(&db, &facets(&login, "actor"), &aliases)
+                .await
+                .unwrap();
+            assert_eq!(options.items.len(), 2);
+            let mut p = params(&login);
+            p.filters = Some(one_filter("actor", &login));
+            assert_eq!(super::query(&db, &p, &aliases).await.unwrap().total, 2);
+            p.q = Some(address.clone());
+            let page = super::query(&db, &p, &aliases).await.unwrap();
+            assert_eq!(page.total, 1);
+            assert_eq!(page.items[0].actor, login);
+            assert_eq!(page.items[0].actor_name, "Alex");
+            assert_eq!(page.items[0].details["recorded_actor"], address);
+            sqlx::query("DELETE FROM audit_log WHERE target=$1")
+                .bind(&login)
+                .execute(&db)
+                .await
+                .unwrap();
+            sqlx::query("DELETE FROM users WHERE subject=$1")
+                .bind(&login)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+
         #[tokio::test]
         async fn historical_background_actor_is_faceted_as_system() {
             let db = match scratch::pool().await {

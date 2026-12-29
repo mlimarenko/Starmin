@@ -474,7 +474,9 @@ describe('synthetic diagnostics and event logs', () => {
     })
     const view = await mount(true, initial, true)
     try {
-      expect(document.querySelector('tbody')!.textContent?.split('store.data-iterate')).toHaveLength(2)
+      expect(
+        document.querySelector('tbody')!.textContent?.split('store.data-iterate'),
+      ).toHaveLength(2)
       await act(async () => document.querySelector<HTMLButtonElement>('tbody button')!.click())
       const dialog = document.querySelector('[role="dialog"]')!
       expect(dialog.textContent).toContain('store.data-iterate')

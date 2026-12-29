@@ -87,13 +87,14 @@ async function settle() {
     await vi.advanceTimersByTimeAsync(1)
   })
 }
-async function renderPage() {
-  const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() })
+let history: ReturnType<typeof createMemoryHistory>
+async function renderPage(owner = 'first') {
+  const router = createRouter({ routeTree: createRootRoute(), history })
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
         <RouterContextProvider router={router}>
-          <MailPage />
+          <MailPage key={owner} owner={owner} />
         </RouterContextProvider>
       </QueryClientProvider>,
     ),
@@ -141,16 +142,25 @@ async function typeInput(selector: string, value: string) {
   })
   await settle()
 }
-async function chooseOption(trigger: Element, label: string) {
-  await act(async () =>
-    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
+function dialogButton(text: string) {
+  const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (item) => item.textContent === text,
   )
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-    (item) => item.textContent === label,
-  )
-  expect(option, `option ${label}`).toBeDefined()
-  await act(async () => option!.click())
+  expect(button, `dialog button ${text}`).toBeDefined()
+  return button!
+}
+async function pressDialog(text: string) {
+  await act(async () => dialogButton(text).click())
   await settle()
+}
+async function pickerKey(key: string) {
+  await act(async () => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+  })
+  await settle()
+}
+function pickerPath() {
+  return document.querySelector('[role="dialog"] [role="status"]')?.textContent
 }
 function buttons(scope: ParentNode, text: string) {
   return [...scope.querySelectorAll('button')].filter((button) =>
@@ -162,6 +172,7 @@ function desktopFolders(scope: ParentNode, text: string) {
 }
 
 beforeEach(async () => {
+  history = createMemoryHistory({ initialEntries: ['/mail'] })
   api.preferences = { messages_per_page: 25, default_folder: null, density: 'comfortable' }
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -200,6 +211,98 @@ afterEach(async () => {
 })
 
 describe('personal mail reader', () => {
+  const list = '[aria-label="personalMail.messageList"]'
+
+  it('restores a nested search and scroll position across cold load, Back and Forward', async () => {
+    api.folders.mockResolvedValue([
+      { id: 'inbox', name: 'Inbox', role: 'inbox', unread: 0 },
+      { id: 'child', name: 'Project', parent_id: 'inbox', unread: 0 },
+    ])
+    await coldLoad()
+    await act(async () => desktopFolders(container, 'Project')[0].click())
+    await settle()
+    await typeInput(`${list} input`, 'private@example.org')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await settle()
+    await settle()
+    await click('common.next')
+    container.querySelector(`${list} ul`)!.scrollTop = 137
+    await click('Hello')
+    expect(history.location.href).toBe('/mail?folder=child&page=2&message=message')
+    expect(history.length).toBe(2)
+    await click('personalMail.loadRemote')
+    await coldLoad()
+    expect(api.message).toHaveBeenLastCalledWith('message', false)
+    expect(api.messages).toHaveBeenLastCalledWith({
+      folder: 'child',
+      page: 1,
+      q: 'private@example.org',
+      per_page: 25,
+    })
+    await act(async () => history.back())
+    await settle()
+    expect(history.location.href).toBe('/mail?folder=child&page=2')
+    expect(document.activeElement).toBe(buttons(container, 'Hello')[0])
+    expect(container.querySelector(`${list} ul`)!.scrollTop).toBe(137)
+    await act(async () => history.forward())
+    await settle()
+    expect(container.querySelector('iframe')).not.toBeNull()
+    await click('common.back')
+    expect(history.location.href).toBe('/mail?folder=child&page=2')
+  })
+
+  it('does not restore a search, selection or message for another owner', async () => {
+    await typeInput(`${list} input`, 'private')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await settle()
+    await settle()
+    await click('personalMail.selectAllOnPage')
+    await click('Hello')
+    api.message.mockClear()
+    await renderPage('second')
+    expect(api.message).not.toHaveBeenCalled()
+    expect(container.querySelector<HTMLInputElement>(`${list} input`)?.value).toBe('')
+    expect(container.querySelector('[aria-checked="true"]')).toBeNull()
+    expect(history.location.href).toBe('/mail')
+  })
+
+  it('closes direct entry in place without navigating to the preceding site', async () => {
+    history = createMemoryHistory({ initialEntries: ['/contacts', '/?message=message'] })
+    await coldLoad()
+    expect(api.message).toHaveBeenLastCalledWith('message', false)
+    await click('common.close')
+    expect(history.location.href).toBe('/')
+    expect(document.activeElement).toBe(container.querySelector(list))
+  })
+
+  it('reads opaque native IDs even when the folder list fails', async () => {
+    history = createMemoryHistory({ initialEntries: ['/mail?folder=team%2Finbox&message=m%2F1'] })
+    api.folders.mockRejectedValueOnce(new Error('offline'))
+    await coldLoad()
+    await settle()
+    expect(api.message).toHaveBeenLastCalledWith('m/1', false)
+    expect(history.location.href).toBe('/mail?folder=team%2Finbox&message=m%2F1')
+  })
+
+  it('waits for the replacement row when a restored message is gone', async () => {
+    await click('Hello')
+    let finish!: (value: unknown) => void
+    api.messages.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    api.message.mockRejectedValueOnce(Object.assign(new Error('gone'), { status: 404 }))
+    await coldLoad()
+    await settle()
+    await act(async () => finish({ total: 1, items: [{ ...summary, id: 'b', subject: 'Next' }] }))
+    await settle()
+    expect(container.textContent).toContain('personalMail.resultsChanged')
+    expect(document.activeElement).toBe(buttons(container, 'Next')[0])
+    expect(history.location.search).not.toContain('message=')
+    expect(history.canGoBack()).toBe(false)
+  })
+
   describe('pending message actions', () => {
     const closingActions = ['move', 'archive', 'junk', 'trash', 'delete'] as const
 
@@ -232,10 +335,7 @@ describe('personal mail reader', () => {
     async function startAction(action: MessageChange['action']) {
       if (action === 'move' || action === 'copy') {
         await menuAction('personalMail.moreActions', `personalMail.${action}`)
-        await chooseOption(
-          document.querySelector('[aria-label="personalMail.destination"]')!,
-          'personalMail.folders.archive',
-        )
+        await pressDialog('personalMail.folders.archive')
         await act(async () =>
           buttons(document.querySelector('[role="dialog"]')!, `personalMail.${action}`)[0].click(),
         )
@@ -340,18 +440,13 @@ describe('personal mail reader', () => {
     api.change.mockRejectedValueOnce(new Error('offline'))
     await click('Hello')
     await menuAction('personalMail.moreActions', 'personalMail.copy')
-    await chooseOption(
-      document.querySelector('[aria-label="personalMail.destination"]')!,
-      'personalMail.folders.archive',
-    )
+    await pressDialog('personalMail.folders.archive')
     const dialog = () => document.querySelector('[role="dialog"]')!
     await act(async () => buttons(dialog(), 'personalMail.copy')[0].click())
     await settle()
     expect(dialog().querySelector('[role="alert"]')?.textContent).toBe('translated error')
     expect(api.change).toHaveBeenCalledTimes(1)
-    expect(
-      document.querySelector('[aria-label="personalMail.destination"]')?.textContent,
-    ).toContain('personalMail.folders.archive')
+    expect(pickerPath()).toContain('personalMail.folders.archive')
     await act(async () => buttons(dialog(), 'personalMail.copy')[0].click())
     await settle()
     expect(api.change).toHaveBeenCalledTimes(2)
@@ -726,42 +821,36 @@ describe('personal mail folder hierarchy', () => {
     ])
     await coldLoad()
     await click('personalMail.createFolder')
-    const parentSelect = document.querySelector('[aria-label="personalMail.folderParent"]')!
-    await act(async () =>
-      parentSelect.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
-    )
-    const labels = [...document.querySelectorAll('[role="option"]')].map(
-      (option) => option.textContent,
-    )
-    expect(labels).toContain('Alpha / Box')
-    expect(labels).toContain('Beta / Box')
-    await act(async () =>
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-        .find((option) => option.textContent === 'Beta / Box')!
-        .click(),
-    )
-    await settle()
+    expect(pickerPath()).toContain('Alpha')
+    await pressDialog('Box')
+    expect(pickerPath()).toContain('Alpha / Box')
+    await pickerKey('ArrowLeft')
+    expect(document.activeElement).toBe(dialogButton('Box'))
+    await pickerKey('ArrowLeft')
+    expect(document.activeElement).toBe(dialogButton('Alpha'))
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('Box')
+    await pickerKey('ArrowDown')
+    expect(document.activeElement).toBe(dialogButton('Beta'))
+    await pickerKey('ArrowRight')
+    expect(document.activeElement).toBe(dialogButton('Box'))
+    await pickerKey('ArrowRight')
+    expect(pickerPath()).toContain('Beta / Box')
+    expect(api.create).not.toHaveBeenCalled()
     await typeInput('#mail-folder-name', 'Nested')
     await click('common.save')
     expect(api.create).toHaveBeenCalledExactlyOnceWith({ name: 'Nested', parent_id: 'b-box' })
   })
 
-  it('offers a localized top-level parent and sends null instead of the sentinel', async () => {
+  it('moves up from the initial parent and sends null for the top level', async () => {
     api.folders.mockResolvedValue([
       { id: 'inbox', name: 'Inbox', role: 'inbox', unread: 0 },
       { id: 'work', name: 'Work', unread: 0 },
     ])
     await coldLoad()
     await click('personalMail.createFolder')
-    const parentSelect = document.querySelector('[aria-label="personalMail.folderParent"]')!
-    await act(async () =>
-      parentSelect.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
-    )
-    const rootOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (option) => option.textContent === 'personalMail.folderParentRoot',
-    )!
-    await act(async () => rootOption.click())
-    await settle()
+    expect(pickerPath()).toContain('personalMail.folders.inbox')
+    await pressDialog('personalMail.folderUp: personalMail.folderParentRoot')
+    expect(pickerPath()).toContain('personalMail.folderParentRoot')
     await typeInput('#mail-folder-name', 'Top')
     await click('common.save')
     expect(api.create).toHaveBeenCalledExactlyOnceWith({ name: 'Top', parent_id: null })
@@ -785,20 +874,80 @@ describe('personal mail folder hierarchy', () => {
     })
   })
 
-  it('moves a message to the folder chosen by native id in the hierarchy picker', async () => {
+  it.each(['move', 'copy'])('confirms a nested %s by native id only', async (action) => {
     api.folders.mockResolvedValue(hierarchy)
     await coldLoad()
     await click('Hello')
+    await menuAction('personalMail.moreActions', `personalMail.${action}`)
+    expect(dialogButton(`personalMail.${action}`).disabled).toBe(true)
+    await pressDialog('Work')
+    expect(dialogButton(`personalMail.${action}`).disabled).toBe(false)
+    await pressDialog('Project')
+    expect(pickerPath()).toContain('Work / Project')
+    expect(api.change).not.toHaveBeenCalled()
+    await pressDialog(`personalMail.${action}`)
+    expect(api.change).toHaveBeenCalledExactlyOnceWith('message', { action, folder_id: 'child' })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('cancels without filing and resets the destination when reopened', async () => {
+    await click('Hello')
     await menuAction('personalMail.moreActions', 'personalMail.move')
-    const destination = document.querySelector('[aria-label="personalMail.destination"]')!
-    await chooseOption(destination, 'Work / Project')
-    const dialog = document.querySelector('[role="dialog"]')!
-    await act(async () => buttons(dialog, 'personalMail.move')[0].click())
-    await settle()
-    expect(api.change).toHaveBeenCalledExactlyOnceWith('message', {
-      action: 'move',
-      folder_id: 'child',
+    await pressDialog('personalMail.folders.archive')
+    await pressDialog('common.cancel')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('personalMail.moreActions')
+    await menuAction('personalMail.moreActions', 'personalMail.copy')
+    expect(dialogButton('personalMail.copy').disabled).toBe(true)
+    expect(api.change).not.toHaveBeenCalled()
+    expect(api.bulk).not.toHaveBeenCalled()
+  })
+
+  it('blocks detached branches and a destination removed during a refetch', async () => {
+    api.folders.mockResolvedValue([
+      ...hierarchy,
+      { id: 'lost', name: 'Lost', parent_id: 'missing', unread: 0 },
+      { id: 'loop', name: 'Loop', parent_id: 'loop', unread: 0 },
+    ])
+    await coldLoad()
+    await click('Hello')
+    await menuAction('personalMail.moreActions', 'personalMail.move')
+    expect(dialogButton('Lost (personalMail.folderUnavailable)').disabled).toBe(true)
+    expect(dialogButton('Loop (personalMail.folderUnavailable)').disabled).toBe(true)
+    await pressDialog('Work')
+    await pressDialog('Project')
+    api.folders.mockResolvedValue(hierarchy.filter((folder) => folder.id !== 'child'))
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['mail-user', 'mail', 'folders'] })
     })
+    await settle()
+    expect(pickerPath()).toContain('personalMail.folderUnavailable')
+    expect(dialogButton('personalMail.move').disabled).toBe(true)
+    await pressDialog('personalMail.move')
+    expect(api.change).not.toHaveBeenCalled()
+    await pressDialog('Work')
+    expect(dialogButton('personalMail.move').disabled).toBe(false)
+  })
+
+  it.each(['move', 'copy'])('keeps the selection scope for bulk %s', async (action) => {
+    api.folders.mockResolvedValue(hierarchy)
+    api.messages.mockResolvedValue({ total: 10, items: [summary, { ...summary, id: 'second' }] })
+    api.bulk.mockResolvedValue({ matched: 2, changed: 2, failed: 0, truncated: false })
+    await coldLoad()
+    await click('personalMail.selectAllOnPage')
+    if (action === 'copy') await click('personalMail.selectAllMatching')
+    await click(`personalMail.${action}`)
+    await pressDialog('Work')
+    await pressDialog('Project')
+    expect(api.bulk).not.toHaveBeenCalled()
+    await pressDialog(`personalMail.${action}`)
+    const scope =
+      action === 'copy'
+        ? { select_all: true, folder: 'inbox', q: undefined }
+        : { ids: ['message', 'second'] }
+    expect(api.bulk).toHaveBeenCalledExactlyOnceWith({ ...scope, action, folder_id: 'child' })
+    expect(api.change).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it('keeps the chosen folder and an open editor across a folder refetch', async () => {
@@ -829,7 +978,7 @@ describe('personal mail folder hierarchy', () => {
     await click('personalMail.createFolder')
     await typeInput('#mail-folder-name', 'Once')
     await click('common.save')
-    expect(api.create).toHaveBeenCalledTimes(1)
+    expect(api.create).toHaveBeenCalledExactlyOnceWith({ name: 'Once', parent_id: 'child' })
     await menuAction('personalMail.folderActions', 'personalMail.renameFolder')
     await typeInput('#mail-folder-name', 'Twice')
     await click('common.save')

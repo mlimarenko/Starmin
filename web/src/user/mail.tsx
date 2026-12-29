@@ -1,6 +1,6 @@
 import {
   useCallback,
-  useDeferredValue,
+  useLayoutEffect,
   useEffect,
   useMemo,
   useRef,
@@ -61,13 +61,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { EmptyState, ErrorState, LoadingState } from '@/components/data-state'
 import { SearchInput } from '@/components/search-input'
 import { Pagination } from '@/components/pagination'
@@ -99,13 +92,12 @@ import {
   localizedFolders,
   sortFoldersByRole,
 } from './mail-folder-tree'
-import type { FolderNode } from './mail-folder-tree'
+import { selectableFolder, type FolderForest, type FolderNode } from './mail-folder-tree'
+import { MailFolderPicker } from './mail-folder-picker'
 import { useUserPreferences } from './preferences-api'
 import { CalendarInvitationImport } from './calendar-invitation-import'
+import { useMailHistory } from './mail-history'
 import { MailLayout } from './mail-layout'
-
-/** Radix Select needs a non-empty item value; the root choice is mapped to null before any request. */
-const ROOT_PARENT = '__starmin-root__'
 
 function MailAction({
   label,
@@ -225,14 +217,14 @@ function MailBody({
 
 function FolderDialog({
   folder,
-  parents,
+  forest,
   defaultParentId,
   onClose,
   onSaved,
   onRestoreFocus,
 }: {
   folder: Folder | null
-  parents: FolderNode[]
+  forest: FolderForest
   defaultParentId: string | null
   onClose: () => void
   onSaved: () => void
@@ -240,21 +232,24 @@ function FolderDialog({
 }) {
   const { t, formatError } = useI18n()
   const [name, setName] = useState(folder?.name ?? '')
-  // Renaming keeps the native parent; creating starts from the visible parent choice.
-  const [parentId, setParentId] = useState<string | null>(
-    folder ? (folder.parent_id ?? null) : defaultParentId,
-  )
+  const [parentId, setParentId] = useState(defaultParentId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [unknown, setUnknown] = useState(false)
+  const invalidParent = !folder && parentId !== null && !selectableFolder(forest, parentId)
+  const canSave = !busy && !unknown && !!name.trim() && !invalidParent
   async function submit() {
+    if (!canSave) return
     setBusy(true)
     try {
       const body = folder
         ? { name, parent_id: folder.parent_id ?? null }
         : { name, parent_id: parentId }
       if (folder) await renameFolder(folder.id, body)
-      else await createFolder(body)
+      else {
+        await createFolder(body)
+        toast.success(t('personalMail.folderCreated', { name }))
+      }
       onSaved()
       onClose()
     } catch (cause) {
@@ -272,6 +267,7 @@ function FolderDialog({
       }}
     >
       <DialogContent
+        className="flex max-h-[95dvh] min-w-0 flex-col overflow-y-auto"
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           onRestoreFocus()
@@ -284,7 +280,7 @@ function FolderDialog({
           <DialogDescription>{t('personalMail.folderDescription')}</DialogDescription>
         </DialogHeader>
         <form
-          className="flex flex-col gap-4"
+          className="flex min-h-0 min-w-0 flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
             void submit()
@@ -302,36 +298,28 @@ function FolderDialog({
             />
           </div>
           {!folder ? (
-            <div className="flex min-w-0 flex-col gap-2">
-              <Label htmlFor="mail-folder-parent">{t('personalMail.folderParent')}</Label>
-              <Select
-                value={parentId ?? ROOT_PARENT}
-                onValueChange={(value) => setParentId(value === ROOT_PARENT ? null : value)}
-              >
-                <SelectTrigger
-                  id="mail-folder-parent"
-                  aria-label={t('personalMail.folderParent')}
-                  className="w-full min-w-0"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ROOT_PARENT}>{t('personalMail.folderParentRoot')}</SelectItem>
-                  {parents.map((node) => (
-                    <SelectItem key={node.folder.id} value={node.folder.id}>
-                      {folderPathLabel(node)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <MailFolderPicker
+              forest={forest}
+              value={parentId}
+              onChange={setParentId}
+              allowRoot
+              disabled={busy || unknown}
+            />
           ) : null}
           {error ? <p role="alert">{error}</p> : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+          <DialogFooter className="shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={busy}
+              onClick={onClose}
+            >
               {t('common.close')}
             </Button>
-            <Button disabled={busy || unknown || !name.trim()}>{t('common.save')}</Button>
+            <Button className="min-h-11" disabled={!canSave}>
+              {t('common.save')}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -427,30 +415,38 @@ function FolderBranch({
   )
 }
 
-export function MailPage() {
+export function MailPage({ owner }: { owner: string }) {
   const { t, formatError } = useI18n()
   const preferences = useUserPreferences()
   const perPage = preferences.messages_per_page
   const defaultFolder = preferences.default_folder ?? null
   const [appliedDefaults, setAppliedDefaults] = useState({ perPage, defaultFolder })
   const client = useQueryClient()
-  const folders = useQuery({ queryKey: ['mail-user', 'mail', 'folders'], queryFn: listFolders })
+  const folders = useQuery({
+    queryKey: ['mail-user', 'mail', 'folders', owner],
+    queryFn: listFolders,
+  })
   const identities = useQuery({
-    queryKey: ['mail-user', 'mail', 'identities'],
+    queryKey: ['mail-user', 'mail', 'identities', owner],
     queryFn: listIdentities,
   })
-  const [chosenFolder, setChosenFolder] = useState<string | null>(null)
+  const navigation = useMailHistory(owner, perPage)
+  const { place } = navigation
+  const { folder: chosenFolder, search, page, selected, position } = place
   const [folderSearch, setFolderSearch] = useState('')
   const [focusedFolder, setFocusedFolder] = useState<string | undefined>()
   const folderTree = useRef<HTMLUListElement>(null)
-  const [search, setSearch] = useState('')
-  const query = useDeferredValue(search)
-  const [page, setPage] = useState(0)
-  const [selected, setSelected] = useState<string | null>(null)
   const [remoteFor, setRemoteFor] = useState<string | null>(null)
   const reader = useRef<HTMLElement>(null)
+  const messageList = useRef<HTMLElement>(null)
+  const rows = useRef<HTMLUListElement>(null)
   const messageButtons = useRef(new Map<string, HTMLButtonElement>())
-  const returnFocus = useRef<string | null>(null)
+  const restored = useRef<typeof place | null>(null)
+  const [previousPlace, setPreviousPlace] = useState(place)
+  const activeMessage = useRef(selected)
+  useLayoutEffect(() => {
+    activeMessage.current = selected
+  }, [selected])
   const [showThread, setShowThread] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -462,6 +458,16 @@ export function MailPage() {
     scope: 'single' | 'bulk'
     action: 'move' | 'copy'
   } | null>(null)
+  const moreActions = useRef<HTMLButtonElement>(null)
+  const filingTrigger = useRef<HTMLButtonElement | null>(null)
+
+  function openFiling(action: 'move' | 'copy', bulkTrigger?: HTMLButtonElement) {
+    filingTrigger.current = bulkTrigger ?? moreActions.current
+    setDestination('')
+    setError(null)
+    setFiling({ scope: bulkTrigger ? 'bulk' : 'single', action })
+  }
+
   const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<string>>(new Set())
   const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(() => new Set())
   const [selectAllMatching, setSelectAllMatching] = useState(false)
@@ -473,24 +479,42 @@ export function MailPage() {
     setAnchorId(null)
   }
 
-  // A changed default applies once; later manual folder choices remain authoritative.
-  // Page-size changes reset pagination without overriding the chosen folder.
+  const fallback = (
+    folders.data?.find((folder) => folder.id === defaultFolder) ??
+    folders.data?.find((folder) => folder.role === 'inbox') ??
+    folders.data?.[0]
+  )?.id
+  const folderId = chosenFolder ?? fallback
+  const knownFolder = folders.data?.some((item) => item.id === folderId)
   if (appliedDefaults.perPage !== perPage || appliedDefaults.defaultFolder !== defaultFolder) {
     setAppliedDefaults({ perPage, defaultFolder })
-    setPage(0)
-    setSelected(null)
+    navigation.list(appliedDefaults.defaultFolder === defaultFolder ? chosenFolder : null, search)
+    clearBulkSelection()
+  } else if (chosenFolder && folders.isSuccess && !folders.isFetching && !knownFolder) {
+    navigation.setPlace({
+      ...place,
+      folder: null,
+      selected: null,
+      fromList: false,
+      page: 0,
+      search: '',
+      missing: true,
+      position: { id: null, index: 0, top: 0 },
+    })
+    clearBulkSelection()
+  }
+  if (previousPlace !== place) {
+    setPreviousPlace(place)
+    if ((previousPlace.folder ?? fallback) !== folderId || previousPlace.search !== search) {
+      clearBulkSelection()
+    }
     setShowThread(false)
     setRemoteFor(null)
-    clearBulkSelection()
-    if (appliedDefaults.defaultFolder !== defaultFolder) setChosenFolder(null)
+    setFiling(null)
+    setConfirm(null)
+    setDestination('')
+    setError(null)
   }
-  const folderId =
-    chosenFolder ??
-    (
-      folders.data?.find((folder) => folder.id === defaultFolder) ??
-      folders.data?.find((folder) => folder.role === 'inbox') ??
-      folders.data?.[0]
-    )?.id
   // Folder navigation stays available while a deletion is pending; only a completed
   // removal of the folder that is still active may clear the reader state.
   const activeFolder = useRef(folderId)
@@ -525,10 +549,10 @@ export function MailPage() {
     : (visibleFolders.find((node) => node.folder.id === folderId)?.folder.id ??
       visibleFolders[0]?.folder.id)
   const messages = useQuery({
-    queryKey: ['mail-user', 'mail', 'messages', folderId, query, page, perPage],
+    queryKey: ['mail-user', 'mail', 'messages', owner, folderId, search, page, perPage],
     queryFn: () =>
-      listMessages({ folder: folderId, q: query || undefined, page, per_page: perPage }),
-    enabled: !!folderId,
+      listMessages({ folder: folderId, q: search || undefined, page, per_page: perPage }),
+    enabled: !!knownFolder,
   })
   const pageItems = useMemo(() => messages.data?.items ?? [], [messages.data?.items])
   const pageIds = useMemo(() => pageItems.map((item) => item.id), [pageItems])
@@ -538,15 +562,27 @@ export function MailPage() {
   const someOnPage = !allOnPage && selectedOnPage.length > 0
   const bulkSelectedCount = selectAllMatching ? totalMessages : checkedIds.size
   const message = useQuery({
-    queryKey: ['mail-user', 'mail', 'message', selected, remoteFor === selected],
+    queryKey: ['mail-user', 'mail', 'message', owner, selected, remoteFor === selected],
     queryFn: () => getMessage(selected!, remoteFor === selected),
-    enabled: selected !== null,
+    enabled: selected !== null && (!chosenFolder || !folders.isSuccess || !!knownFolder),
   })
   const thread = useQuery({
-    queryKey: ['mail-user', 'mail', 'thread', message.data?.thread_id],
+    queryKey: ['mail-user', 'mail', 'thread', owner, message.data?.thread_id],
     queryFn: () => getThread(message.data!.thread_id),
     enabled: showThread && !!message.data?.thread_id,
   })
+  const lastPage = Math.max(0, Math.ceil(totalMessages / perPage) - 1)
+  const settled = messages.isSuccess && !messages.isFetching
+  const unavailable =
+    message.isError &&
+    'status' in message.error &&
+    (message.error.status === 404 || message.error.status === 410)
+  if (selected && unavailable && !message.isFetching) {
+    navigation.dismiss(selected, true)
+  } else if (settled && page > lastPage) {
+    navigation.setPlace({ ...place, page: lastPage })
+  }
+  const rowMissing = !!position?.id && settled && !pageIds.includes(position.id)
   const refresh = useCallback(() => {
     void client.invalidateQueries({
       queryKey: ['mail-user', 'mail'],
@@ -554,23 +590,26 @@ export function MailPage() {
     })
   }, [client])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (selected) {
       reader.current?.focus()
-    } else {
-      const id = returnFocus.current
-      returnFocus.current = null
-      if (id) {
-        const button = messageButtons.current.get(id)
-        if (button?.isConnected && !button.disabled) button.focus()
-      }
+      return
     }
-  }, [selected])
+    if (!position || restored.current === place) return
+    if (folderId && (!settled || page > lastPage)) return
+    if (!folderId && !folders.isSuccess) return
+    restored.current = place
+    if (rows.current) rows.current.scrollTop = position.top
+    const neighbor = pageIds[Math.min(position.index, pageIds.length - 1)]
+    const id = position.id && (pageIds.includes(position.id) ? position.id : neighbor)
+    const button = id ? messageButtons.current.get(id) : null
+    const target = button?.isConnected && !button.disabled ? button : messageList.current
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [selected, position, place, folderId, folders.isSuccess, settled, page, lastPage, pageIds])
 
   function selectFolder(id: string) {
-    setChosenFolder(id)
-    setSelected(null)
-    setPage(0)
+    navigation.list(id, search)
     setShowThread(false)
     setRemoteFor(null)
     setDestination('')
@@ -636,8 +675,11 @@ export function MailPage() {
     focusFolder(next)
   }
   function selectMessage(id: string) {
-    returnFocus.current = id
-    setSelected(id)
+    navigation.open(folderId ?? null, {
+      id,
+      index: pageIds.indexOf(id),
+      top: rows.current?.scrollTop ?? 0,
+    })
     setRemoteFor(null)
     setShowThread(false)
     setError(null)
@@ -735,7 +777,7 @@ export function MailPage() {
       await changeMessage(selected, body)
       refresh()
       if (['move', 'archive', 'junk', 'trash', 'delete'].includes(body.action))
-        setSelected((current) => (current === selected ? null : current))
+        navigation.dismiss(selected)
       return true
     } catch (cause) {
       setError(formatError(cause))
@@ -755,12 +797,12 @@ export function MailPage() {
     setError(null)
     try {
       const payload: BulkMessageChange = selectAllMatching
-        ? { ...body, select_all: true, folder: folderId, q: query || undefined }
+        ? { ...body, select_all: true, folder: folderId, q: search || undefined }
         : { ...body, ids: [...checkedIds] }
       const result = await bulkChangeMessages(payload)
       refresh()
       clearBulkSelection()
-      if (activeRemoved) setSelected((current) => (current === selected ? null : current))
+      if (activeRemoved) navigation.dismiss(selected)
       if (result.failed > 0) {
         toast.warning(
           t(result.truncated ? 'personalMail.bulkPartialTruncated' : 'personalMail.bulkPartial', {
@@ -815,6 +857,7 @@ export function MailPage() {
       // Forward through the native API so the raw HTML and every attachment survive;
       // the server starts the message with blank recipients and its own identity.
       if (selected && mode === 'forward') initial = await forwardMessage(selected)
+      if (mode !== 'new' && activeMessage.current !== selected) return
       setComposer({ initial, draftId: mode === 'draft' ? (selected ?? undefined) : undefined })
     } catch (cause) {
       setError(formatError(cause))
@@ -830,10 +873,7 @@ export function MailPage() {
     try {
       await deleteFolder(removing)
       if (activeFolder.current === removing) {
-        setChosenFolder(null)
-        setSelected(null)
-        setPage(0)
-        setSearch('')
+        navigation.list(null, '')
         setDestination('')
         setShowThread(false)
         setRemoteFor(null)
@@ -935,19 +975,21 @@ export function MailPage() {
         }
         messages={
           <section
+            ref={messageList}
+            tabIndex={-1}
             aria-label={t('personalMail.messageList')}
             data-density={preferences.density}
             className={`min-w-0 flex-col gap-2 ${selected ? 'hidden lg:flex' : 'flex'} lg:h-full lg:min-h-0 lg:flex-1`}
           >
+            {!selected && (place.missing || rowMissing) ? (
+              <p role="status" className="text-sm">
+                {t('personalMail.resultsChanged')}
+              </p>
+            ) : null}
             <SearchInput
               value={search}
               placeholder={t('mail.search')}
-              onChange={(value) => {
-                setSearch(value)
-                setPage(0)
-                setSelected(null)
-                clearBulkSelection()
-              }}
+              onChange={(value) => navigation.list(folderId ?? null, value)}
             />
             {messages.data?.items.length ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 px-2.5 py-1.5">
@@ -1014,13 +1056,16 @@ export function MailPage() {
                       <MailAction
                         label={t('personalMail.move')}
                         disabled={busy}
-                        onClick={() => {
-                          setDestination('')
-                          setError(null)
-                          setFiling({ scope: 'bulk', action: 'move' })
-                        }}
+                        onClick={(event) => openFiling('move', event.currentTarget)}
                       >
                         <FolderInput aria-hidden className="size-4" />
+                      </MailAction>
+                      <MailAction
+                        label={t('personalMail.copy')}
+                        disabled={busy}
+                        onClick={(event) => openFiling('copy', event.currentTarget)}
+                      >
+                        <Copy aria-hidden className="size-4" />
                       </MailAction>
                       <MailAction
                         label={t('personalMail.junk')}
@@ -1089,7 +1134,10 @@ export function MailPage() {
               <ErrorState error={messages.error} onRetry={() => void messages.refetch()} />
             ) : messages.data?.items.length ? (
               <>
-                <ul className="min-w-0 max-h-[65dvh] overflow-y-auto rounded-md border lg:min-h-0 lg:max-h-none lg:flex-1">
+                <ul
+                  ref={rows}
+                  className="min-w-0 max-h-[65dvh] overflow-y-auto rounded-md border lg:min-h-0 lg:max-h-none lg:flex-1"
+                >
                   {messages.data.items.map((item) => {
                     const isChecked = selectAllMatching || checkedIds.has(item.id)
                     return (
@@ -1170,8 +1218,7 @@ export function MailPage() {
                   perPage={perPage}
                   total={messages.data.total}
                   onPage={(next) => {
-                    setPage(next)
-                    setSelected(null)
+                    navigation.list(folderId ?? null, search, next)
                   }}
                 />
               </>
@@ -1193,11 +1240,11 @@ export function MailPage() {
               <>
                 <Button
                   variant="ghost"
-                  className="self-start lg:hidden"
-                  onClick={() => setSelected(null)}
+                  className="min-h-11 min-w-11 shrink-0 self-start"
+                  onClick={navigation.close}
                 >
                   <ArrowLeft className="size-4" aria-hidden />
-                  {t('common.back')}
+                  {t(place.fromList ? 'common.back' : 'common.close')}
                 </Button>
                 {message.isLoading ? (
                   <LoadingState rows={6} />
@@ -1292,6 +1339,7 @@ export function MailPage() {
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
+                              ref={moreActions}
                               size="icon-sm"
                               variant="ghost"
                               disabled={busy}
@@ -1302,21 +1350,11 @@ export function MailPage() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                setDestination('')
-                                setFiling({ scope: 'single', action: 'move' })
-                              }}
-                            >
+                            <DropdownMenuItem onSelect={() => openFiling('move')}>
                               <FolderInput aria-hidden />
                               {t('personalMail.move')}
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                setDestination('')
-                                setFiling({ scope: 'single', action: 'copy' })
-                              }}
-                            >
+                            <DropdownMenuItem onSelect={() => openFiling('copy')}>
                               <Copy aria-hidden />
                               {t('personalMail.copy')}
                             </DropdownMenuItem>
@@ -1381,44 +1419,70 @@ export function MailPage() {
           if (!open && !busy) setFiling(null)
         }}
       >
-        <DialogContent>
+        <DialogContent
+          className="flex max-h-[95dvh] min-w-0 flex-col overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            const trigger = filingTrigger.current
+            if (trigger?.isConnected && !trigger.disabled) trigger.focus()
+            else if (document.activeElement === document.body) focusFolder(treeFocusId)
+          }}
+        >
           <DialogHeader>
             <DialogTitle>
               {t(filing?.action === 'copy' ? 'personalMail.copy' : 'personalMail.move')}
             </DialogTitle>
-            <DialogDescription>{t('personalMail.chooseFolder')}</DialogDescription>
+            <DialogDescription>
+              {filing?.scope === 'bulk'
+                ? t(
+                    selectAllMatching
+                      ? 'personalMail.selectedAllMatching'
+                      : 'personalMail.selectedCount',
+                    {
+                      count: bulkSelectedCount,
+                    },
+                  )
+                : t('personalMail.chooseFolder')}
+            </DialogDescription>
           </DialogHeader>
-          <Select value={destination || undefined} onValueChange={setDestination} disabled={busy}>
-            <SelectTrigger className="w-full" aria-label={t('personalMail.destination')}>
-              <SelectValue placeholder={t('personalMail.destination')} />
-            </SelectTrigger>
-            <SelectContent>
-              {forest.nodes.map((node) => (
-                <SelectItem key={node.folder.id} value={node.folder.id}>
-                  {folderPathLabel(node)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <MailFolderPicker
+            forest={forest}
+            value={destination || null}
+            onChange={(id) => setDestination(id ?? '')}
+            disabled={busy}
+          />
           {error ? (
             <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
           ) : null}
-          <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={() => setFiling(null)}>
+          <DialogFooter className="shrink-0">
+            <Button
+              variant="outline"
+              className="min-h-11"
+              disabled={busy}
+              onClick={() => setFiling(null)}
+            >
               {t('common.cancel')}
             </Button>
             <Button
-              disabled={busy || !destination}
+              className="min-h-11"
+              disabled={busy || !destination || !selectableFolder(forest, destination)}
               onClick={() => {
-                if (!filing) return
-                const run =
-                  filing.scope === 'bulk'
-                    ? mutateBulk({ action: filing.action, folder_id: destination })
-                    : mutate({ action: filing.action, folder_id: destination })
+                const target = selectableFolder(forest, destination)
+                if (!filing || !destination || !target || busy) return
+                const body = { action: filing.action, folder_id: destination }
+                const run = filing.scope === 'bulk' ? mutateBulk(body) : mutate(body)
                 void run.then((saved) => {
-                  if (saved) setFiling(null)
+                  if (!saved) return
+                  if (filing.scope === 'single') {
+                    const key =
+                      filing.action === 'copy'
+                        ? 'personalMail.messageCopied'
+                        : 'personalMail.messageMoved'
+                    toast.success(t(key, { path: folderPathLabel(target) }))
+                  }
+                  setFiling((current) => (current === filing ? null : current))
                 })
               }}
             >
@@ -1438,7 +1502,7 @@ export function MailPage() {
       {editingFolder !== undefined ? (
         <FolderDialog
           folder={editingFolder}
-          parents={forest.nodes}
+          forest={forest}
           defaultParentId={folderId ?? null}
           onClose={() => setEditingFolder(undefined)}
           onSaved={refresh}

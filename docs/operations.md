@@ -89,6 +89,15 @@ Branding lives in the panel database and is editable only by administrators with
 CSRF protection and an audit record; uploads must be complete PNG or ICO images
 up to 64 KiB, and SVG or HTML is never accepted.
 
+## Audit identities
+
+If webmail and the admin panel use different logins for the same person,
+set `STARMIN__AUDIT_ALIASES` to an explicit JSON mapping, for example
+`{"alex@example.org":"alex"}`. Use only verified pairs. The address must match
+exactly and the login must identify one portal account. The audit view groups
+these events under the portal login and keeps the recorded address and name in
+event details. This changes neither stored events nor access rights.
+
 ## Backup
 
 Back up the PostgreSQL database and the secret files together. The database holds

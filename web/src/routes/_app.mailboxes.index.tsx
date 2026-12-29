@@ -17,6 +17,7 @@ import { PageHeader } from '@/components/page-header'
 import { MobileList, MobileListEmpty } from '@/components/table/mobile-list'
 import { MailboxBulkActions } from '@/components/mailbox-bulk-actions'
 import type { DeleteSelectedState, ListOption } from '@/components/mailbox-bulk-actions'
+import { useMailboxColumns } from '@/components/mailbox-columns'
 import { MailboxCreateDialog } from '@/components/mailbox-create-dialog'
 import { MailboxCleanupDialog } from '@/components/mailbox-cleanup-dialog'
 import { Pagination } from '@/components/pagination'
@@ -44,6 +45,7 @@ import { downloadCsv, generateCsv } from '@/lib/csv-export'
 import { tableSearch, tableSelectionScope } from '@/lib/search-params'
 import { pageSize } from '@/lib/pagination'
 import { formatBytes } from '@/lib/format'
+import { useMailboxLinks, useMailboxReturn } from '@/lib/mailbox-return'
 import { useState } from 'react'
 
 export const Route = createFileRoute('/_app/mailboxes/')({
@@ -73,6 +75,7 @@ function AliasesCell({ account }: { account: AccountSummary }) {
 }
 
 interface MailboxesTableProps {
+  userId: number | undefined
   controls: TableControls<AccountSummary>
   data: PageAccountSummary | undefined
   query: ReturnType<typeof useAccounts>
@@ -92,6 +95,7 @@ interface MailboxesTableProps {
 }
 
 function MailboxesTable({
+  userId,
   controls,
   data,
   query,
@@ -114,7 +118,14 @@ function MailboxesTable({
   const [cleanupTarget, setCleanupTarget] = useState<AccountSummary | null>(null)
   const returnFocus = useDialogReturnFocus()
 
+  const { settings, visible } = useMailboxColumns(controls.columns, userId)
+  const fields = visible.slice(1)
+  const tableWidth = visible.reduce(
+    (sum, column) => sum + column.width,
+    48 + (canManageMail ? 192 : 0),
+  )
   const items = data?.items ?? []
+  const mailboxLink = useMailboxLinks(Route.useSearch())
   const pending = bulk.isPending || addToList.isPending || deleteSelected.pending
   const exportSelected = () =>
     downloadCsv(
@@ -147,6 +158,7 @@ function MailboxesTable({
 
   return (
     <>
+      <TableToolbar controls={controls} actions={settings} />
       {canManage ? (
         <MailboxBulkActions
           targets={selectedTargets}
@@ -187,17 +199,17 @@ function MailboxesTable({
         />
       )}
 
-      {query.isPending ? (
-        <div className="xl:hidden">
+      {query.isPending || query.isPlaceholderData ? (
+        <div className="lg:hidden">
           <LoadingState rows={4} />
         </div>
       ) : query.isError ? (
-        <div className="xl:hidden">
+        <div className="lg:hidden">
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         </div>
       ) : items.length ? (
         <MobileList>
-          {items.map((account) => (
+          {items.map((account, index) => (
             <li key={account.id} className="flex items-start gap-2 p-3">
               <Checkbox
                 checked={selection.ids.has(account.id)}
@@ -211,6 +223,7 @@ function MailboxesTable({
                   <Link
                     to="/mailboxes/$id"
                     params={{ id: account.id }}
+                    {...mailboxLink(account.id, index)}
                     title={account.email}
                     className="min-w-0 truncate font-medium text-primary underline-offset-4 hover:underline"
                   >
@@ -222,19 +235,15 @@ function MailboxesTable({
                     </Badge>
                   ) : null}
                 </div>
-                {account.description ? (
-                  <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                    {account.description}
-                  </p>
-                ) : null}
-                <div className="mt-1.5">
-                  <QuotaBar used={account.used_bytes} quota={account.quota_bytes} />
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t('mailboxes.aliases')}: {account.aliases.length} · {t('mailboxes.domain')}:{' '}
-                  {account.domain} · {t('mailboxes.locked')}:{' '}
-                  {t(account.locked ? 'common.yes' : 'common.no')}
-                </p>
+                {fields.map((column) => (
+                  <div
+                    key={column.id}
+                    className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                  >
+                    {column.id !== 'used_bytes' ? `${column.header}: ` : null}
+                    {column.id === 'aliases' ? account.aliases.length : column.cell?.(account)}
+                  </div>
+                ))}
               </div>
               {canManageMail ? (
                 <Button
@@ -257,12 +266,25 @@ function MailboxesTable({
         <MobileListEmpty message={t('mailboxes.empty')} />
       )}
 
-      <TableScroll label={t('mailboxes.tableRegion')} className="max-lg:hidden">
-        <Table>
+      <TableScroll
+        label={t('mailboxes.tableRegion')}
+        className="scroll-pt-20 scroll-pl-[384px] max-lg:hidden"
+      >
+        <Table
+          style={{ width: tableWidth }}
+          className="table-fixed [&_th_button]:min-h-11 [&_th_button]:min-w-11 [&_th_button]:whitespace-normal [&_th_button]:[overflow-wrap:anywhere] [&_tr>:first-child:not([colspan])]:sticky [&_tr>:first-child:not([colspan])]:left-0 [&_tr>:first-child:not([colspan])]:z-1 [&_tr>:first-child:not([colspan])]:bg-background"
+        >
+          <colgroup>
+            <col style={{ width: 48 }} />
+            {visible.map(({ id, width }) => (
+              <col key={id} style={{ width }} />
+            ))}
+            {canManageMail ? <col style={{ width: 192 }} /> : null}
+          </colgroup>
           <TableHeader className="sticky top-0 z-10 bg-background [&_th]:bg-background">
             <TableRow>
               <TableSelectionHead selection={selection} disabled={pending} empty={!items.length} />
-              {controls.columns.map((column) => (
+              {visible.map((column) => (
                 <TableColumnHead key={column.id} column={column} controls={controls} />
               ))}
               {canManageMail ? (
@@ -272,11 +294,11 @@ function MailboxesTable({
           </TableHeader>
           <RemoteTableBody
             query={query}
-            columns={controls.columns.length + 1 + Number(canManageMail)}
+            columns={visible.length + 1 + Number(canManageMail)}
             empty={!items.length}
             emptyMessage={t('mailboxes.empty')}
           >
-            {items.map((account) => (
+            {items.map((account, index) => (
               <TableRow key={account.id}>
                 <TableSelectionCell
                   selection={selection}
@@ -284,11 +306,12 @@ function MailboxesTable({
                   label={account.email}
                   disabled={pending}
                 />
-                <TableCell className="min-w-0 max-w-40 whitespace-nowrap font-medium sm:max-w-48">
+                <TableCell className="sticky left-[48px] z-1 border-r bg-background font-medium">
                   <div className="flex min-w-0 items-center gap-2">
                     <Link
                       to="/mailboxes/$id"
                       params={{ id: account.id }}
+                      {...mailboxLink(account.id, index)}
                       title={account.email}
                       className="min-w-0 truncate text-primary underline-offset-4 hover:underline"
                     >
@@ -301,19 +324,11 @@ function MailboxesTable({
                     ) : null}
                   </div>
                 </TableCell>
-                <TableCell className="hidden xl:table-cell min-w-32 max-w-56 whitespace-normal break-words">
-                  {account.description || <span className="text-muted-foreground">—</span>}
-                </TableCell>
-                <TableCell className="hidden sm:table-cell">
-                  <QuotaBar used={account.used_bytes} quota={account.quota_bytes} />
-                </TableCell>
-                <TableCell className="hidden 2xl:table-cell">
-                  <AliasesCell account={account} />
-                </TableCell>
-                <TableCell className="hidden 2xl:table-cell">{account.domain}</TableCell>
-                <TableCell className="hidden sm:table-cell">
-                  {t(account.locked ? 'common.yes' : 'common.no')}
-                </TableCell>
+                {fields.map((column) => (
+                  <TableCell key={column.id} className="whitespace-normal [overflow-wrap:anywhere]">
+                    {column.cell?.(account)}
+                  </TableCell>
+                ))}
                 {canManageMail ? (
                   <TableCell>
                     <Button
@@ -403,6 +418,10 @@ function MailboxesPage() {
   const perPage = pageSize(search.per_page)
   const accounts = useAccounts({ ...search, page, per_page: perPage })
   const data = currentTablePage(accounts)
+  const listRoot = useMailboxReturn(
+    search,
+    accounts.isFetchedAfterMount && accounts.fetchStatus === 'idle' ? data?.total : undefined,
+  )
   const selection = useRowSelection(
     tableSelectionScope(search),
     data?.items ?? [],
@@ -411,38 +430,49 @@ function MailboxesPage() {
   const controls = useRemoteTable<AccountSummary>(
     'accounts',
     [
-      { id: 'email', header: t('mailboxes.address'), className: 'max-w-48' },
+      {
+        id: 'email',
+        header: t('mailboxes.address'),
+        className: 'sticky left-[48px] z-1 border-r bg-background',
+      },
       {
         id: 'description',
         header: t('mailboxes.description'),
-        className: 'hidden xl:table-cell min-w-32',
+        cell: (account) => account.description || <span className="text-muted-foreground">—</span>,
       },
       {
         id: 'used_bytes',
         header: t('mailboxes.usage'),
         dataType: 'number',
         filterLabel: (value) => formatBytes(Number(value)),
-        className: 'hidden sm:table-cell',
+        cell: (account) => <QuotaBar used={account.used_bytes} quota={account.quota_bytes} />,
       },
-      { id: 'aliases', header: t('mailboxes.aliases'), className: 'hidden 2xl:table-cell' },
+      {
+        id: 'aliases',
+        header: t('mailboxes.aliases'),
+        cell: (account) => <AliasesCell account={account} />,
+      },
       {
         id: 'domain',
         header: t('mailboxes.domain'),
-        className: 'hidden 2xl:table-cell',
+        cell: (account) => account.domain,
         toolbarFilter: true,
       },
       {
         id: 'locked',
         header: t('mailboxes.locked'),
         dataType: 'boolean',
-        className: 'hidden sm:table-cell',
+        cell: (account) => t(account.locked ? 'common.yes' : 'common.no'),
       },
     ],
     search,
     (next) => void navigate({ search: next }),
   )
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
+    <div
+      ref={listRoot}
+      className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto [&>ul]:min-h-32 [&>ul]:overflow-y-auto [&_:is(h1,[data-mailbox-id]):focus]:outline-2 [&_:is(h1,[data-mailbox-id]):focus]:-outline-offset-2 [&_:is(h1,[data-mailbox-id]):focus]:outline-foreground"
+    >
       <PageHeader
         title={t('mailboxes.title')}
         actions={
@@ -461,9 +491,9 @@ function MailboxesPage() {
         }
       />
 
-      <TableToolbar controls={controls} />
-
       <MailboxesTable
+        key={me.data?.user_id ?? 'default'}
+        userId={me.data?.user_id}
         controls={controls}
         data={data}
         query={accounts}

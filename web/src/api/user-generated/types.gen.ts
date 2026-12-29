@@ -1736,10 +1736,15 @@ export type UserMailIdentitiesResponse =
 
 export type UserMailMessagesData = {
   body?: never
+  headers?: {
+    /**
+     * Base64-encoded UTF-8 search text, up to 1024 decoded bytes
+     */
+    'X-Mail-Search'?: string | null
+  }
   path?: never
   query?: {
-    folder?: string | null
-    q?: string | null
+    folder?: string
     page?: number
     per_page?: number
   }

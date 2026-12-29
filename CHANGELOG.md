@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0
+
+- Return from a mailbox to the same filtered page, scroll position and
+  focused row. If the mailbox is gone, focus moves to a nearby row.
+- Resize, reorder and hide mailbox columns. The layout is saved per operator
+  in this browser and can be reset without clearing filters.
+- Restore the open message, folder and search after a reload or browser
+  navigation. Search text stays out of the webmail URL.
+- API clients searching personal mail must now send `X-Mail-Search` instead
+  of the `q` query parameter. See [webmail](docs/webmail.md) for the encoding.
+- Choose a parent or destination folder one level at a time, with the full
+  path visible for folders that share a name.
+- Group explicitly linked webmail and admin identities in the audit log
+  without rewriting the original records.
+
 ## 1.0.0
 
 - Click the logo or product name to collapse the admin sidebar. Starmin

@@ -9,6 +9,8 @@ use url::Url;
 
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct Settings {
+    #[serde(default, deserialize_with = "audit_aliases")]
+    pub(crate) audit_aliases: std::collections::BTreeMap<String, String>,
     pub(crate) server: ServerSettings,
     pub(crate) database: DatabaseSettings,
     pub(crate) stalwart: StalwartSettings,
@@ -333,6 +335,28 @@ impl OidcSettings {
     }
 }
 
+fn audit_aliases<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<std::collections::BTreeMap<String, String>, D::Error> {
+    let raw = String::deserialize(input)?;
+    let aliases: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(&raw).map_err(serde::de::Error::custom)?;
+    for (address, login) in &aliases {
+        if !address.contains('@')
+            || address.trim() != address
+            || login.trim().is_empty()
+            || login.trim() != login
+            || aliases.contains_key(login)
+            || matches!(login.as_str(), "system" | "oidc-flow")
+        {
+            return Err(serde::de::Error::custom(
+                "invalid audit address or operator login",
+            ));
+        }
+    }
+    Ok(aliases)
+}
+
 impl Settings {
     pub(crate) fn load(config_dir: &Path) -> Result<Self, config::ConfigError> {
         Self::from_sources(Some(config_dir.join("default.toml")), std::env::vars())
@@ -473,6 +497,16 @@ mod tests {
 
     fn env(key: &str, value: &str) -> (String, String) {
         (key.to_owned(), value.to_owned())
+    }
+
+    #[test]
+    fn audit_address_mappings_preserve_case_and_domain() {
+        let settings = from_env([env(
+            "STARMIN__AUDIT_ALIASES",
+            r#"{"Alex@example.org":"alex"}"#,
+        )]);
+        assert_eq!(settings.audit_aliases["Alex@example.org"], "alex");
+        assert!(!settings.audit_aliases.contains_key("alex@example.org"));
     }
 
     #[test]

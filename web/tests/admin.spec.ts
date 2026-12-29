@@ -149,7 +149,9 @@ test('native directory tabs restore URL history and support keyboard selection',
   expect(overflow).toBeLessThanOrEqual(1)
 })
 
-test('native groups keep shared mailboxes and resources reject mailbox deletion', async ({ page }) => {
+test('native groups keep shared mailboxes and resources reject mailbox deletion', async ({
+  page,
+}) => {
   await adminLogin(page, 'en')
   const fixture = nativeContext()
   const profile = (await (await page.request.get('/api/v1/auth/me')).json()) as Me
@@ -188,9 +190,7 @@ test('native groups keep shared mailboxes and resources reject mailbox deletion'
   }
 })
 
-test('native group membership enforces write scope and audits one mailbox', async ({
-  page,
-}) => {
+test('native group membership enforces write scope and audits one mailbox', async ({ page }) => {
   const language = 'en'
   if (test.info().project.name === 'mobile') {
     await page.setViewportSize({ width: 320, height: 844 })
@@ -333,7 +333,9 @@ test('native group membership enforces write scope and audits one mailbox', asyn
   }
 })
 
-test('native roles and OAuth registrations are read-only even for administrators', async ({ page }) => {
+test('native roles and OAuth registrations are read-only even for administrators', async ({
+  page,
+}) => {
   const language = 'en'
   await adminLogin(page, language)
   const profile = (await (await page.request.get('/api/v1/auth/me')).json()) as Me
@@ -344,17 +346,25 @@ test('native roles and OAuth registrations are read-only even for administrators
   ] as const) {
     const path = `/api/v1/native/${collection}`
     expect((await page.request.post(path, { headers, data: {} })).status()).toBe(405)
-    expect((await page.request.patch(`${path}/read-only`, { headers, data: {} })).status()).toBe(405)
+    expect((await page.request.patch(`${path}/read-only`, { headers, data: {} })).status()).toBe(
+      405,
+    )
 
     await page.goto(`/native-directory?tab=${tab}`)
-    const panel = page.getByRole('tabpanel', { name: translate(language, `nativeDirectory.${tab}`) })
+    const panel = page.getByRole('tabpanel', {
+      name: translate(language, `nativeDirectory.${tab}`),
+    })
     const trigger = panel.locator('tbody').getByRole('button').first()
     await trigger.focus()
     await trigger.press('Enter')
     const dialog = page.getByRole('dialog')
-    await expect(dialog.getByText(translate(language, `nativeDirectory.${label}`), { exact: true })).toBeVisible()
+    await expect(
+      dialog.getByText(translate(language, `nativeDirectory.${label}`), { exact: true }),
+    ).toBeVisible()
     await expect(dialog.locator('form')).toHaveCount(0)
-    expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+    expect(
+      await dialog.evaluate((element) => element.scrollWidth - element.clientWidth),
+    ).toBeLessThanOrEqual(1)
     await page.screenshot({ path: test.info().outputPath(`${collection}-read-only.png`) })
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
@@ -397,6 +407,60 @@ for (const language of ['en', 'ru'] as const) {
           ).toBeVisible()
         }
       }
+    })
+
+    test('mailbox columns persist across layouts and reset separately', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const text = (key: string) => translate(language, `mailboxes.${key}`)
+      const trigger = button(page, language, 'mailboxes.columns')
+      const dialog = page.getByRole('dialog', { name: text('columns') })
+      const select = (key: string) => dialog.getByRole('combobox', { name: text(key), exact: true })
+      const region = page.getByRole('region', { name: text('tableRegion') })
+      const headers = region.getByRole('columnheader')
+      const rows = region.locator('tbody tr')
+      await expect(rows.first().getByRole('link')).toBeVisible()
+      const first = await rows.first().locator('td').nth(5).innerText()
+      const last = await rows.last().locator('td').nth(5).innerText()
+      const url = page.url()
+      await trigger.press('Enter')
+      await expect(select('columnPosition')).toHaveCount(0)
+      await select('column').selectOption('domain')
+      await select('columnWidth').selectOption('336')
+      await select('columnPosition').selectOption('2')
+      await select('column').selectOption('aliases')
+      await dialog.getByRole('checkbox', { name: text('showColumn') }).press('Space')
+      await page.keyboard.press('Escape')
+      await expect(trigger).toBeFocused()
+      await expect(page).toHaveURL(url)
+      await expect(headers.nth(2)).toContainText(text('domain'))
+      await expect(rows.first().locator('td').nth(2)).toHaveText(first)
+      await expect(rows.last().locator('td').nth(2)).toHaveText(last)
+      const address = rows.first().locator('td').nth(1)
+      const left = await address.evaluate((cell) => cell.getBoundingClientRect().left)
+      await region.evaluate((node) => {
+        node.scrollLeft = node.scrollWidth
+      })
+      expect(await region.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0)
+      expect(await address.evaluate((cell) => cell.getBoundingClientRect().left)).toBeCloseTo(left)
+      await page.setViewportSize({ width: 320, height: 700 })
+      const mobile = page
+        .getByRole('listitem')
+        .filter({ has: page.locator('a[href*="/mailboxes/"]') })
+      await expect(mobile.first()).toContainText(`${text('domain')}: ${first}`)
+      await expect(mobile.first()).not.toContainText(`${text('aliases')}:`)
+      await page.reload()
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await expect(headers.nth(2)).toContainText(text('domain'))
+      await expect(headers.nth(2)).toHaveCSS('width', '336px')
+      await expect(headers.filter({ hasText: text('aliases') })).toHaveCount(0)
+      await trigger.click()
+      await button(page, language, 'mailboxes.resetColumns').click()
+      await page.keyboard.press('Escape')
+      await page.reload()
+      await expect(headers.nth(2)).toContainText(text('description'))
+      await expect(headers.nth(4)).toContainText(text('aliases'))
+      await expect(headers.nth(5)).toHaveCSS('width', '192px')
+      await expect(page).toHaveURL(url)
     })
 
     test('localized navigation, drawer keyboard dismissal, page size and persistent selection', async ({
